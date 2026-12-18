@@ -1,5 +1,7 @@
 # Suyori Android & Android TV Client
 
+> **Status:** Pre-alpha scaffold — paused pending Milestone 1. CI currently tests only the pure-Kotlin `:core-client` JVM library (not `:app` APK builds), `:core-client` uses `java.net.http.HttpClient` (unsupported on Android ART), `LibmpvPlayerEngine` is a stub, and Watch Together / progress reporting are not wired. See [issue #1](https://github.com/suyori-project/client-android/issues/1) and the [Suyori Roadmap](https://github.com/orgs/suyori-project/projects/1).
+
 Native Kotlin and Jetpack Compose client for [Suyori](https://github.com/suyori-project) targeting Android phones, tablets, and Android TV (`LEANBACK_LAUNCHER`), licensed under `GPL-3.0-or-later`.
 
 `client-android` connects exclusively to the Suyori Public API (`suyori.api.v1.*`) over ConnectRPC JSON to sign in with OIDC PKCE or Device Code, browse server-evaluated shelves across anime, shows, and movies, track six native watch statuses with offline coalescing, play media with Jetpack Media3 (ExoPlayer) or an optional `libmpv` backend, and synchronize Watch Together rooms.
