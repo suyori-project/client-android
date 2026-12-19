@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+out=$(cd "$(dirname "$0")/.." && pwd)/app/build/generated/media
+mkdir -p "$out"
+# Dynamic, locally generated media. FFmpeg runs on the test host only.
+ffmpeg -nostdin -hide_banner -loglevel error -y \
+  -f lavfi -i 'testsrc2=duration=60:size=320x180:rate=15' \
+  -f lavfi -i 'sine=frequency=440:sample_rate=44100:duration=60' \
+  -c:v libx264 -threads 2 -preset veryfast -pix_fmt yuv420p -g 15 -crf 29 \
+  -c:a aac -b:a 48k -movflags +faststart "$out/scene.mp4"

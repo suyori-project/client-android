@@ -1,310 +1,213 @@
 package io.suyori.android.player
 
 import android.content.Context
-import android.net.Uri
-import android.view.Surface
+import android.os.SystemClock
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
-import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.Log
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import io.suyori.android.session.ProfileSync
+import io.suyori.android.session.ProgressSample
+import io.suyori.android.session.Target
 import io.suyori.core.MediaSegment
 import io.suyori.core.MediaSegmentKind
-import io.suyori.core.MediaStreamDescriptor
-import io.suyori.core.SubtitleTrack
+import io.suyori.core.PlaybackCoverage
+import io.suyori.core.ResolvePlaybackResponse
 import io.suyori.core.SyncAction
 
-/** Snapshot of current playback state shared with Compose player UI & Watch Together sync. */
-data class PlaybackSnapshot(
-    val engineName: String,
-    val isPlaying: Boolean = false,
-    val positionSeconds: Double = 0.0,
-    val durationSeconds: Double = 0.0,
-    val playbackRate: Float = 1.0f,
-    val activeSubtitleTrackId: String? = null,
-    val activeSkipSegment: MediaSegment? = null,
+data class PlayerSnapshot(
+    val playWhenReady: Boolean = false,
+    val position: Double = 0.0,
+    val duration: Double = 0.0,
+    val skip: MediaSegment? = null,
+    val captions: List<Caption> = emptyList(),
 )
 
-/**
- * Unified player engine abstraction supporting both Jetpack Media3 (ExoPlayer) and optional
- * native `libmpv` playback with ASS/SSA subtitle selection, skip-segment seeking, and Watch Together
- * clock drift synchronization.
- */
-interface PlayerEngine {
-    val engineName: String
+data class Caption(val label: String, val group: Tracks.Group, val index: Int, val selected: Boolean)
 
-    fun load(
-        stream: MediaStreamDescriptor,
-        subtitles: List<SubtitleTrack> = emptyList(),
-        segments: List<MediaSegment> = emptyList(),
-    )
+/** One real decoder, video surface and progress lifetime per ResolvePlayback result. Main thread only. */
+@OptIn(UnstableApi::class)
+class PlayerEngine(
+    context: Context,
+    val profile: ProfileSync,
+    val target: Target,
+    val resolved: ResolvePlaybackResponse,
+    private val onFinish: (String?) -> Unit,
+) : Player.Listener {
+    private val stream = requireNotNull(resolved.primaryStream)
+    private val media = PlaybackMedia(stream, resolved.subtitles, profile.client, profile.profileId)
+    val player: ExoPlayer
+    private val coverage = PlaybackCoverage()
+    private var lastPosition: Long? = null
+    private var lastReport = SystemClock.elapsedRealtime()
+    private var rendered = false
+    private var released = false
+    private var started = false
 
-    fun attachSurface(surface: Surface?)
-    fun play()
-    fun pause()
-    fun seekToSeconds(seconds: Double)
-    fun setPlaybackRate(rate: Float)
-    fun selectSubtitleTrack(trackId: String?, preferredLanguage: String? = null)
-    fun snapshot(): PlaybackSnapshot
-    fun release()
-
-    /** Return the currently active intro/outro/recap/credits segment at [positionSeconds], if any. */
-    fun findActiveSkipSegment(segments: List<MediaSegment>, positionSeconds: Double): MediaSegment? =
-        segments.firstOrNull { seg ->
-            seg.kind in SKIPPABLE_SEGMENT_KINDS &&
-                seg.endSeconds > seg.startSeconds &&
-                positionSeconds >= seg.startSeconds &&
-                positionSeconds < seg.endSeconds
-        }
-
-    /** Seek immediately past [segment] to `segment.endSeconds`. */
-    fun skipSegment(segment: MediaSegment) {
-        seekToSeconds(segment.endSeconds.coerceAtLeast(0.0))
+    init {
+        require(stream.sessionId.isNotBlank())
+        // Media3's internal load exceptions may include a signed URL. Surface redacted error codes only.
+        Log.setLogLevel(Log.LOG_LEVEL_OFF)
+        player = ExoPlayer.Builder(context.applicationContext)
+            .setMediaSourceFactory(media.sourceFactory)
+            .setAudioAttributes(AudioAttributes.DEFAULT, true)
+            .setHandleAudioBecomingNoisy(true)
+            .build()
     }
 
-    /** Apply a [SyncAction] emitted by `WatchTogetherClockSync` directly to the active player. */
-    fun applyWatchTogetherAction(action: SyncAction) {
+    val together = RoomController(profile, target, player, ::applySync)
+
+    fun start() {
+        if (started || released) return
+        started = true
+        player.addListener(this)
+        player.setMediaItem(media.item)
+        player.prepare()
+        player.play()
+    }
+
+    override fun onRenderedFirstFrame() {
+        rendered = true
+        lastPosition = player.currentPosition
+    }
+
+    override fun onIsPlayingChanged(isPlaying: Boolean) {
+        if (released || !rendered) return
+        if (!isPlaying && player.playbackState == Player.STATE_READY) report()
+        lastPosition = if (isPlaying) player.currentPosition else null
+    }
+
+    override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+        if (released || !rendered) return
+        if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+            lastPosition?.let { coverage.record(it, oldPosition.positionMs) }
+            lastPosition = newPosition.positionMs
+            report()
+        }
+    }
+
+    override fun onPlaybackStateChanged(playbackState: Int) {
+        if (!released && playbackState == Player.STATE_ENDED) {
+            recordCoverage()
+            onFinish(if (rendered) null else "Playback ended before the first video frame.")
+        }
+    }
+
+    override fun onPlayerError(error: PlaybackException) {
+        if (!released) onFinish("Playback stopped (${error.errorCodeName}).")
+    }
+
+    private fun recordCoverage() {
+        if (!rendered) return
+        val position = player.currentPosition
+        lastPosition?.let { coverage.record(it, position) }
+        lastPosition = if (player.isPlaying) position else null
+    }
+
+    /** The UI polls the decoder clock. No synthetic clock advances while buffering. */
+    fun tick(): PlayerSnapshot {
+        if (released) return PlayerSnapshot()
+        recordCoverage()
+        if (player.isPlaying && SystemClock.elapsedRealtime() - lastReport >= 5_000) report()
+        val position = player.currentPosition.coerceAtLeast(0) / 1000.0
+        return PlayerSnapshot(
+            playWhenReady = player.playWhenReady,
+            position = position,
+            duration = player.duration.coerceAtLeast(0) / 1000.0,
+            skip = resolved.segments.firstOrNull {
+                it.kind != MediaSegmentKind.MEDIA_SEGMENT_KIND_UNSPECIFIED &&
+                    it.startSeconds <= position && position < it.endSeconds
+            },
+            captions = captions(),
+        )
+    }
+
+    private fun sample(paused: Boolean): ProgressSample? {
+        if (!rendered) return null
+        val duration = player.duration.coerceAtLeast(0)
+        val position = player.currentPosition.coerceAtLeast(0)
+        val watched = target.alreadyWatched || coverage.completed(duration)
+        // Standalone movies have no episode flag to preserve. Suppress early seeks into the
+        // completion zone until the decoder has actually covered enough of the title.
+        if (target.episodeId == null && !watched && duration > 0 && position >= duration * 0.85) return null
+        return ProgressSample(target, stream.sessionId, position / 1000.0, duration / 1000.0, paused, watched)
+    }
+
+    private fun report() {
+        lastReport = SystemClock.elapsedRealtime()
+        sample(!player.playWhenReady)?.let(profile::progress)
+    }
+
+    private fun captions(): List<Caption> =
+        player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }.flatMap { group ->
+            (0 until group.length).filter(group::isTrackSupported).map { index ->
+                val format = group.getTrackFormat(index)
+                val label = format.label?.takeIf { it.isNotBlank() } ?: format.language ?: "Subtitles"
+                Caption(label, group, index, group.isTrackSelected(index))
+            }
+        }
+
+    fun selectCaption(caption: Caption?) {
+        val builder = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, caption == null)
+        if (caption != null) {
+            builder.setOverrideForType(TrackSelectionOverride(caption.group.mediaTrackGroup, caption.index))
+        }
+        player.trackSelectionParameters = builder.build()
+    }
+
+    fun toggle() {
+        if (player.playWhenReady) player.pause() else player.play()
+        together.publish()
+    }
+
+    fun seek(seconds: Double) {
+        if (!seconds.isFinite()) return
+        val end = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+        player.seekTo((seconds * 1000).toLong().coerceIn(0, end))
+        together.publish()
+    }
+
+    private fun applySync(action: SyncAction) {
+        if (released) return
         when (action) {
-            is SyncAction.InSync -> {
-                if (action.playbackRate > 0.0) {
-                    setPlaybackRate(action.playbackRate.toFloat())
-                }
-            }
-            is SyncAction.RateNudge -> {
-                setPlaybackRate(action.targetRate.toFloat())
-            }
+            is SyncAction.InSync -> if (action.playbackRate > 0) player.setPlaybackSpeed(action.playbackRate.toFloat())
+            is SyncAction.RateNudge -> player.setPlaybackSpeed(action.targetRate.toFloat())
             is SyncAction.HardSeek -> {
-                seekToSeconds(action.targetPositionSeconds)
-                if (action.targetRate > 0.0) {
-                    setPlaybackRate(action.targetRate.toFloat())
-                }
-                if (action.play) play() else pause()
-            }
-            is SyncAction.Pause -> {
-                action.seekToSeconds?.let(::seekToSeconds)
-                pause()
+                player.seekTo((action.targetPositionSeconds * 1000).toLong())
+                player.setPlaybackSpeed(action.targetRate.toFloat())
+                player.playWhenReady = action.play
             }
             is SyncAction.Play -> {
-                action.seekToSeconds?.let(::seekToSeconds)
-                if (action.targetRate > 0.0) {
-                    setPlaybackRate(action.targetRate.toFloat())
-                }
-                play()
+                action.seekToSeconds?.let { player.seekTo((it * 1000).toLong()) }
+                player.setPlaybackSpeed(action.targetRate.toFloat())
+                player.play()
+            }
+            is SyncAction.Pause -> {
+                player.pause()
+                action.seekToSeconds?.let { player.seekTo((it * 1000).toLong()) }
             }
         }
     }
 
-    companion object {
-        val SKIPPABLE_SEGMENT_KINDS: Set<MediaSegmentKind> = setOf(
-            MediaSegmentKind.MEDIA_SEGMENT_KIND_INTRO,
-            MediaSegmentKind.MEDIA_SEGMENT_KIND_OUTRO,
-            MediaSegmentKind.MEDIA_SEGMENT_KIND_RECAP,
-            MediaSegmentKind.MEDIA_SEGMENT_KIND_CREDITS,
-        )
-    }
-}
-
-/**
- * Default Android / Android TV engine backed by Jetpack Media3 (`ExoPlayer`) with explicit
- * ASS/SSA/VTT/SRT subtitle track selection and custom HTTP header forwarding.
- */
-class Media3PlayerEngine(
-    context: Context,
-) : PlayerEngine {
-    override val engineName: String = "media3_exoplayer"
-
-    private val appContext = context.applicationContext
-    private val trackSelector = DefaultTrackSelector(appContext)
-    private var exoPlayer: ExoPlayer = ExoPlayer.Builder(appContext)
-        .setTrackSelector(trackSelector)
-        .build()
-
-    private var activeSegments: List<MediaSegment> = emptyList()
-    private var activeSubtitleTrackId: String? = null
-
-    fun player(): ExoPlayer = exoPlayer
-
-    override fun load(
-        stream: MediaStreamDescriptor,
-        subtitles: List<SubtitleTrack>,
-        segments: List<MediaSegment>,
-    ) {
-        activeSegments = segments
-
-        val httpFactory = DefaultHttpDataSource.Factory().apply {
-            if (stream.requiredHeaders.isNotEmpty()) {
-                setDefaultRequestProperties(stream.requiredHeaders)
-            }
+    fun release() {
+        if (released) return
+        released = true
+        recordCoverage()
+        val final = sample(paused = true)
+        val room = together.detach()
+        player.removeListener(this)
+        try {
+            player.release()
+        } finally {
+            profile.stop(stream.sessionId, final, room)
         }
-        val mediaSourceFactory = DefaultMediaSourceFactory(httpFactory)
-
-        val subtitleConfigs = subtitles.mapNotNull { track ->
-            val mimeType = when (track.format.lowercase()) {
-                "ass", "ssa" -> MimeTypes.TEXT_SSA
-                "vtt" -> MimeTypes.TEXT_VTT
-                "srt" -> MimeTypes.APPLICATION_SUBRIP
-                else -> null
-            } ?: return@mapNotNull null
-
-            MediaItem.SubtitleConfiguration.Builder(Uri.parse(track.trackId))
-                .setId(track.trackId)
-                .setMimeType(mimeType)
-                .setLanguage(track.language)
-                .setLabel(track.label)
-                .setSelectionFlags(if (track.forced) C.SELECTION_FLAG_FORCED else C.SELECTION_FLAG_DEFAULT)
-                .build()
-        }
-
-        val mediaItem = MediaItem.Builder()
-            .setUri(stream.streamUrl)
-            .setSubtitleConfigurations(subtitleConfigs)
-            .build()
-
-        exoPlayer.setMediaSource(mediaSourceFactory.createMediaSource(mediaItem))
-        exoPlayer.prepare()
-        exoPlayer.playWhenReady = true
-    }
-
-    override fun attachSurface(surface: Surface?) {
-        exoPlayer.setVideoSurface(surface)
-    }
-
-    override fun play() {
-        exoPlayer.play()
-    }
-
-    override fun pause() {
-        exoPlayer.pause()
-    }
-
-    override fun seekToSeconds(seconds: Double) {
-        exoPlayer.seekTo((seconds.coerceAtLeast(0.0) * 1000.0).toLong())
-    }
-
-    override fun setPlaybackRate(rate: Float) {
-        exoPlayer.playbackParameters = PlaybackParameters(rate.coerceIn(0.25f, 4.0f))
-    }
-
-    override fun selectSubtitleTrack(trackId: String?, preferredLanguage: String?) {
-        activeSubtitleTrackId = trackId
-        val params = trackSelector.buildUponParameters().apply {
-            setTrackTypeDisabled(C.TRACK_TYPE_TEXT, trackId == null && preferredLanguage == null)
-            if (preferredLanguage != null) {
-                setPreferredTextLanguage(preferredLanguage)
-            }
-        }
-        trackSelector.setParameters(params)
-    }
-
-    override fun snapshot(): PlaybackSnapshot {
-        val posSeconds = exoPlayer.currentPosition.coerceAtLeast(0L) / 1000.0
-        val durSeconds = exoPlayer.duration.takeIf { it != C.TIME_UNSET && it > 0L }?.div(1000.0) ?: 0.0
-        return PlaybackSnapshot(
-            engineName = engineName,
-            isPlaying = exoPlayer.playbackState == Player.STATE_READY && exoPlayer.playWhenReady,
-            positionSeconds = posSeconds,
-            durationSeconds = durSeconds,
-            playbackRate = exoPlayer.playbackParameters.speed,
-            activeSubtitleTrackId = activeSubtitleTrackId,
-            activeSkipSegment = findActiveSkipSegment(activeSegments, posSeconds),
-        )
-    }
-
-    override fun release() {
-        exoPlayer.release()
-    }
-}
-
-/**
- * Optional native `libmpv` playback engine abstraction for full ASS/SSA typesetting and embedded
- * font attachments on Android / Android TV.
- *
- * Per ADR-0010, distributions bundling native `libmpv.so` + `FFmpeg` libraries must audit binary
- * GPL/LGPL build flags and ship matching notices (see `THIRD_PARTY_NOTICES.md`).
- */
-class LibmpvPlayerEngine : PlayerEngine {
-    override val engineName: String = "libmpv"
-
-    /** Required baseline options enforcing hardware decode, native ASS, embedded fonts, and HDR. */
-    val configuredOptions: Map<String, String> = linkedMapOf(
-        "vo" to "gpu",
-        "hwdec" to "mediacodec-copy",
-        "sub-ass" to "yes",
-        "embeddedfonts" to "yes",
-        "target-colorspace-hint" to "yes",
-        "keep-open" to "yes",
-    )
-
-    private var surface: Surface? = null
-    private var playing: Boolean = false
-    private var positionSeconds: Double = 0.0
-    private var playbackRate: Float = 1.0f
-    private var activeSubtitleTrackId: String? = null
-    private var activeSegments: List<MediaSegment> = emptyList()
-    private var loadedStreamUrl: String? = null
-
-    val isNativeLibraryLoaded: Boolean =
-        runCatching {
-            System.loadLibrary("mpv")
-            true
-        }.getOrDefault(false)
-
-    override fun load(
-        stream: MediaStreamDescriptor,
-        subtitles: List<SubtitleTrack>,
-        segments: List<MediaSegment>,
-    ) {
-        loadedStreamUrl = stream.streamUrl
-        activeSegments = segments
-        activeSubtitleTrackId = subtitles.firstOrNull {
-            it.format.equals("ass", ignoreCase = true) || it.format.equals("ssa", ignoreCase = true)
-        }?.trackId
-        positionSeconds = 0.0
-        playing = true
-    }
-
-    override fun attachSurface(surface: Surface?) {
-        this.surface = surface
-    }
-
-    override fun play() {
-        playing = true
-    }
-
-    override fun pause() {
-        playing = false
-    }
-
-    override fun seekToSeconds(seconds: Double) {
-        positionSeconds = seconds.coerceAtLeast(0.0)
-    }
-
-    override fun setPlaybackRate(rate: Float) {
-        playbackRate = rate.coerceIn(0.25f, 4.0f)
-    }
-
-    override fun selectSubtitleTrack(trackId: String?, preferredLanguage: String?) {
-        activeSubtitleTrackId = trackId
-    }
-
-    override fun snapshot(): PlaybackSnapshot =
-        PlaybackSnapshot(
-            engineName = engineName,
-            isPlaying = playing && loadedStreamUrl != null,
-            positionSeconds = positionSeconds,
-            durationSeconds = 0.0,
-            playbackRate = playbackRate,
-            activeSubtitleTrackId = activeSubtitleTrackId,
-            activeSkipSegment = findActiveSkipSegment(activeSegments, positionSeconds),
-        )
-
-    override fun release() {
-        surface = null
-        playing = false
-        loadedStreamUrl = null
     }
 }

@@ -12,3 +12,4 @@
 # Keep JNA / UniFFI bridge symbols when native suyori_client_core bindings are bundled
 -keep class com.sun.jna.** { *; }
 -keep class * implements com.sun.jna.** { *; }
+-keep class org.suyori.client.core.** { *; }

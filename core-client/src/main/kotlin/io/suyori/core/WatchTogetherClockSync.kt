@@ -12,7 +12,7 @@ data class ClockSyncPolicy(
     val proportionalGain: Double = 0.10,
 )
 
-/** Corrective action recommended for the local Android Media3 or `libmpv` player. */
+/** Corrective action recommended for the local Media3 player. */
 sealed interface SyncAction {
     data class InSync(val playbackRate: Double) : SyncAction
     data class RateNudge(val targetRate: Double, val driftSeconds: Double) : SyncAction

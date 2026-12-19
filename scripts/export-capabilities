@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Supply the decoder probe result of the target device. Only the gate needs this host entry point.
+set -euo pipefail
+if [[ $# != 6 ]]; then
+  echo "usage: $0 OUTPUT.json VIDEO_CSV AUDIO_CSV MAX_HEIGHT MAX_BIT_DEPTH MAX_CHANNELS" >&2
+  exit 2
+fi
+root=$(cd "$(dirname "$0")/.." && pwd)
+output=$1
+shift
+(
+  cd "$root"
+  scripts/build-client-core host
+  ./gradlew --no-daemon -Psuyori.includeBridge=true -Pprobe="$*" :bridge:exportCapabilities
+)
+cp "$root/bridge/build/capabilities.json" "$output"

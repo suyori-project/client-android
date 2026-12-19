@@ -1,228 +1,195 @@
 package io.suyori.android.ui
 
-import android.view.SurfaceHolder
-import android.view.SurfaceView
+import androidx.activity.compose.BackHandler
+import androidx.annotation.OptIn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import io.suyori.android.player.PlaybackSnapshot
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.PlayerView
 import io.suyori.android.player.PlayerEngine
-import io.suyori.core.FallbackTrace
-import io.suyori.core.MediaSegment
+import io.suyori.android.player.PlayerSnapshot
+import io.suyori.android.player.RoomController
 import io.suyori.core.MediaSegmentKind
-import io.suyori.core.WatchTogetherRoom
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 
-/**
- * Full-screen Android & Android TV player hosting [PlayerEngine] (Media3 or optional `libmpv`),
- * floating skip-intro/outro button, transparent [FallbackTrace] inspection dialog, and Watch
- * Together room status bar.
- */
+private enum class Panel(val title: String) {
+    CAPTIONS("Subtitles"), CHAPTERS("Chapters"), TOGETHER("Watch Together"), TRACE("Delivery details"),
+}
+
+@OptIn(UnstableApi::class)
 @Composable
-fun PlayerScreen(
-    engine: PlayerEngine,
-    snapshot: PlaybackSnapshot,
-    fallbackTrace: FallbackTrace?,
-    watchTogetherRoom: WatchTogetherRoom?,
-    watchTogetherDriftSeconds: Double?,
-    onTogglePlayPause: () -> Unit,
-    onSkipSegment: (MediaSegment) -> Unit,
-    onSyncWatchTogether: () -> Unit,
-    onLeaveWatchTogether: () -> Unit,
-    onBack: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var showTraceDialog by remember { mutableStateOf(false) }
+fun PlayerScreen(engine: PlayerEngine, syncError: String?, onBack: () -> Unit) {
+    var snapshot by remember(engine) { mutableStateOf(PlayerSnapshot()) }
+    var panel by remember(engine) { mutableStateOf<Panel?>(null) }
+    val controls = remember { FocusRequester() }
+    val together = engine.together
+    val canControl = together.canControl
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color.Black),
-    ) {
-        // Video rendering surface bound cleanly to Media3PlayerEngine or LibmpvPlayerEngine
+    BackHandler { onBack() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { onBack() }
+    LaunchedEffect(engine) {
+        controls.requestFocus()
+        engine.start()
+        while (isActive) {
+            snapshot = engine.tick()
+            delay(250)
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(Color.Black)) {
+        // PlayerView binds both the decoder surface and its SubtitleView to the same player.
         AndroidView(
             factory = { context ->
-                SurfaceView(context).apply {
-                    holder.addCallback(
-                        object : SurfaceHolder.Callback {
-                            override fun surfaceCreated(holder: SurfaceHolder) {
-                                engine.attachSurface(holder.surface)
-                            }
-
-                            override fun surfaceChanged(
-                                holder: SurfaceHolder,
-                                format: Int,
-                                width: Int,
-                                height: Int,
-                            ) = Unit
-
-                            override fun surfaceDestroyed(holder: SurfaceHolder) {
-                                engine.attachSurface(null)
-                            }
-                        },
-                    )
+                PlayerView(context).apply {
+                    useController = false
+                    keepScreenOn = true
+                    isFocusable = false
+                    player = engine.player
                 }
             },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            onRelease = {
+                it.player = null
+                it.keepScreenOn = false
+            },
         )
-
-        // Top Watch Together Room Bar
-        if (watchTogetherRoom != null) {
-            Surface(
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(16.dp),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    val driftText = watchTogetherDriftSeconds?.let { String.format("%+.2fs", it) } ?: "synced"
-                    Text(
-                        text = "Watch Together ${watchTogetherRoom.roomId} • ${watchTogetherRoom.participantProfileIds.size} viewers • drift $driftText",
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                    OutlinedButton(onClick = onSyncWatchTogether) {
-                        Text("Sync")
-                    }
-                    TextButton(onClick = onLeaveWatchTogether) {
-                        Text("Leave")
-                    }
-                }
-            }
-        }
-
-        // Floating Skip Intro / Outro / Recap button
-        val skipSeg = snapshot.activeSkipSegment
-        if (skipSeg != null) {
-            Button(
-                onClick = { onSkipSegment(skipSeg) },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 24.dp, bottom = 92.dp),
-            ) {
-                Text(skipButtonLabel(skipSeg.kind))
-            }
-        }
-
-        // Bottom OSD Transport & FallbackTrace Info Bar
-        Surface(
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth(),
+        (syncError ?: together.message)?.let { Text(it, modifier = Modifier.padding(horizontal = 12.dp)) }
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                OutlinedButton(onClick = onBack) {
-                    Text("Back")
+            OutlinedButton(onClick = onBack) { Text("Back") }
+            Button(onClick = engine::toggle, enabled = canControl, modifier = Modifier.focusRequester(controls)) {
+                Text(if (snapshot.playWhenReady) "Pause" else "Play")
+            }
+            Text("${time(snapshot.position)} / ${time(snapshot.duration)}")
+            OutlinedButton(onClick = { engine.seek(snapshot.position - 10) }, enabled = canControl) { Text("−10s") }
+            OutlinedButton(onClick = { engine.seek(snapshot.position + 10) }, enabled = canControl) { Text("+10s") }
+            snapshot.skip?.let { skip ->
+                Button(onClick = { engine.seek(skip.endSeconds) }, enabled = canControl) {
+                    Text(skipLabel(skip.kind))
                 }
-                Button(onClick = onTogglePlayPause) {
-                    Text(if (snapshot.isPlaying) "Pause" else "Play")
-                }
-                Text(
-                    text = "${snapshot.engineName} • ${formatTime(snapshot.positionSeconds)} / ${formatTime(snapshot.durationSeconds)} (${snapshot.playbackRate}x)",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Spacer(modifier = Modifier.weight(1f))
-                if (fallbackTrace != null) {
-                    OutlinedButton(onClick = { showTraceDialog = true }) {
-                        Text("Playback Trace")
-                    }
-                }
+            }
+            if (snapshot.captions.isNotEmpty()) {
+                OutlinedButton(onClick = { panel = Panel.CAPTIONS }) { Text(Panel.CAPTIONS.title) }
+            }
+            if (engine.resolved.chapters.isNotEmpty()) {
+                OutlinedButton(onClick = { panel = Panel.CHAPTERS }, enabled = canControl) { Text(Panel.CHAPTERS.title) }
+            }
+            OutlinedButton(onClick = { panel = Panel.TOGETHER }) {
+                Text(if (together.room == null) "Watch Together" else "Room · ${together.room?.participantProfileIds?.size}")
+            }
+            if (engine.resolved.trace != null) {
+                TextButton(onClick = { panel = Panel.TRACE }) { Text(Panel.TRACE.title) }
             }
         }
     }
 
-    if (showTraceDialog && fallbackTrace != null) {
-        FallbackTraceDialog(
-            trace = fallbackTrace,
-            onDismiss = { showTraceDialog = false },
+    panel?.let { selected ->
+        AlertDialog(
+            onDismissRequest = { panel = null },
+            title = { Text(selected.title) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    when (selected) {
+                        Panel.TOGETHER -> RoomPanel(together)
+                        Panel.CAPTIONS -> {
+                            OutlinedButton(onClick = { engine.selectCaption(null); panel = null }) { Text("Off") }
+                            snapshot.captions.forEach { track ->
+                                OutlinedButton(onClick = { engine.selectCaption(track); panel = null }) {
+                                    Text(if (track.selected) "✓ ${track.label}" else track.label)
+                                }
+                            }
+                        }
+                        Panel.CHAPTERS -> engine.resolved.chapters.forEach { chapter ->
+                            OutlinedButton(
+                                enabled = canControl,
+                                onClick = { engine.seek(chapter.startSeconds); panel = null },
+                            ) { Text("${time(chapter.startSeconds)} · ${chapter.title}") }
+                        }
+                        Panel.TRACE -> engine.resolved.trace?.let { trace ->
+                            Text(trace.selectedMode.name.removePrefix("DELIVERY_MODE_").lowercase().replace('_', ' '))
+                            if (trace.selectedSourcePluginId.isNotBlank()) Text("Source · ${trace.selectedSourcePluginId}")
+                            if (trace.transformWorkerPluginId.isNotBlank()) Text("Worker · ${trace.transformWorkerPluginId}")
+                            trace.decisions.forEach { Text("${it.step} · ${it.outcome}") }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { panel = null }) { Text("Close") } },
         )
     }
 }
 
 @Composable
-private fun FallbackTraceDialog(
-    trace: FallbackTrace,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Playback FallbackTrace") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Trace ID: ${trace.traceId}")
-                Text("Selected Mode: ${trace.selectedMode}")
-                if (trace.selectedSourcePluginId.isNotBlank()) {
-                    Text("Source Plugin: ${trace.selectedSourcePluginId}")
-                }
-                if (trace.transformWorkerPluginId.isNotBlank()) {
-                    Text("Transform Worker: ${trace.transformWorkerPluginId}")
-                }
-                if (trace.decisions.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text("Decisions:", style = MaterialTheme.typography.labelLarge)
-                    trace.decisions.forEach { d ->
-                        Text(
-                            text = "• [${d.step}] ${d.candidateId}: ${d.outcome} (${d.reason})",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close")
-            }
-        },
-    )
+private fun RoomPanel(together: RoomController) {
+    var input by remember { mutableStateOf("") }
+    val room = together.room
+    if (room == null) {
+        Text("Watch the same title and episode with another viewer.")
+        Button(enabled = !together.busy, onClick = { together.enter() }) { Text("Create room") }
+        OutlinedTextField(
+            value = input,
+            onValueChange = { input = it },
+            label = { Text("Room ID") },
+            singleLine = true,
+        )
+        OutlinedButton(enabled = !together.busy && input.isNotBlank(), onClick = { together.enter(input.trim()) }) {
+            Text("Join room")
+        }
+    } else {
+        Text(if (together.canControl) "You are hosting." else "The host controls playback.")
+        SelectionContainer { Text(room.roomId) }
+        Text("${room.participantProfileIds.size} viewers")
+        together.drift?.let { Text("Playback offset %+.2fs".format(it)) }
+        OutlinedButton(onClick = together::sync) { Text("Sync") }
+        OutlinedButton(onClick = together::leave) { Text("Leave room") }
+    }
+    together.message?.let { Text(it, color = MaterialTheme.colorScheme.secondary) }
 }
 
-private fun skipButtonLabel(kind: MediaSegmentKind): String =
-    when (kind) {
-        MediaSegmentKind.MEDIA_SEGMENT_KIND_INTRO -> "Skip Intro"
-        MediaSegmentKind.MEDIA_SEGMENT_KIND_OUTRO -> "Skip Outro"
-        MediaSegmentKind.MEDIA_SEGMENT_KIND_RECAP -> "Skip Recap"
-        MediaSegmentKind.MEDIA_SEGMENT_KIND_CREDITS -> "Skip Credits"
-        else -> "Skip Segment"
-    }
+private fun skipLabel(kind: MediaSegmentKind): String = when (kind) {
+    MediaSegmentKind.MEDIA_SEGMENT_KIND_INTRO -> "Skip intro"
+    MediaSegmentKind.MEDIA_SEGMENT_KIND_OUTRO -> "Skip outro"
+    MediaSegmentKind.MEDIA_SEGMENT_KIND_RECAP -> "Skip recap"
+    MediaSegmentKind.MEDIA_SEGMENT_KIND_CREDITS -> "Skip credits"
+    else -> "Skip segment"
+}
 
-private fun formatTime(seconds: Double): String {
-    val total = seconds.toLong().coerceAtLeast(0L)
-    val mins = total / 60
-    val secs = total % 60
-    return String.format("%02d:%02d", mins, secs)
+private fun time(seconds: Double): String {
+    val total = seconds.toLong().coerceAtLeast(0)
+    return "%02d:%02d".format(total / 60, total % 60)
 }

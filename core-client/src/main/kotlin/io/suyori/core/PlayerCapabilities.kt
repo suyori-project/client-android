@@ -1,81 +1,29 @@
 package io.suyori.core
 
-/**
- * Declarative [ClientCapabilities] presets for Android phones/tablets and Android TV.
- *
- * Reports exact container, codec, subtitle, HDR, and redirect support to
- * `PlaybackService.ResolvePlayback` so Suyori Core chooses direct playback whenever feasible.
- */
-object PlayerCapabilities {
-    /** Default Android mobile/tablet preset backed by Jetpack Media3 (ExoPlayer). */
-    fun androidMedia3Capabilities(clientId: String): ClientCapabilities =
-        ClientCapabilities(
-            clientId = clientId,
-            platform = "android",
-            playerEngine = "media3_exoplayer",
-            directContainers = listOf("mkv", "mp4", "webm", "ts"),
-            videoCodecs = listOf("av1", "hevc", "h264", "vp9"),
-            audioCodecs = listOf("aac", "opus", "ac3", "eac3", "flac", "mp3"),
-            subtitleFormats = listOf("ass", "ssa", "srt", "vtt", "pgs"),
-            hdrProfiles = listOf(
-                HdrProfile.HDR_PROFILE_SDR,
-                HdrProfile.HDR_PROFILE_HDR10,
-                HdrProfile.HDR_PROFILE_HDR10_PLUS,
-                HdrProfile.HDR_PROFILE_DOLBY_VISION,
-                HdrProfile.HDR_PROFILE_HLG,
-            ),
-            maxHeight = 2160,
-            maxAudioChannels = 6,
-            supportsEmbeddedFonts = true,
-            supportsChapters = true,
-            supportsDirectRedirect = true,
-        )
-
-    /** Optional Android preset backed by `libmpv` for full native `libass` / font-attachment fidelity. */
-    fun androidLibmpvCapabilities(clientId: String): ClientCapabilities =
-        ClientCapabilities(
-            clientId = clientId,
-            platform = "android",
-            playerEngine = "libmpv",
-            directContainers = listOf("mkv", "mp4", "webm", "ts", "m2ts", "avi", "mov"),
-            videoCodecs = listOf("av1", "hevc", "h264", "vp9", "mpeg2"),
-            audioCodecs = listOf("flac", "opus", "aac", "ac3", "eac3", "dts", "truehd", "pcm", "vorbis", "mp3"),
-            subtitleFormats = listOf("ass", "ssa", "srt", "vtt", "pgs", "vobsub"),
-            hdrProfiles = listOf(
-                HdrProfile.HDR_PROFILE_SDR,
-                HdrProfile.HDR_PROFILE_HDR10,
-                HdrProfile.HDR_PROFILE_HDR10_PLUS,
-                HdrProfile.HDR_PROFILE_DOLBY_VISION,
-                HdrProfile.HDR_PROFILE_HLG,
-            ),
-            maxHeight = 2160,
-            maxAudioChannels = 8,
-            supportsEmbeddedFonts = true,
-            supportsChapters = true,
-            supportsDirectRedirect = true,
-        )
-
-    /** Android TV (Leanback) 4K HDR surround capability preset supporting Media3 or optional `libmpv`. */
-    fun androidTvCapabilities(
-        clientId: String,
-        useLibmpv: Boolean = false,
-    ): ClientCapabilities {
-        val base = if (useLibmpv) androidLibmpvCapabilities(clientId) else androidMedia3Capabilities(clientId)
-        return base.copy(
-            platform = "android_tv",
-            maxHeight = 2160,
-            maxAudioChannels = 8,
-            hdrProfiles = listOf(
-                HdrProfile.HDR_PROFILE_SDR,
-                HdrProfile.HDR_PROFILE_HDR10,
-                HdrProfile.HDR_PROFILE_HDR10_PLUS,
-                HdrProfile.HDR_PROFILE_DOLBY_VISION,
-                HdrProfile.HDR_PROFILE_HLG,
-            ),
-        )
+/** Decoder limits from MediaCodecList, or an explicit test input to the host capability gate. */
+data class DecoderProbe(
+    val videoCodecs: List<String>,
+    val audioCodecs: List<String>,
+    val maxHeight: Int,
+    val maxBitDepth: Int,
+    val maxAudioChannels: Int,
+    val tv: Boolean = false,
+) {
+    init {
+        require(videoCodecs.isNotEmpty() && videoCodecs.all { it in VIDEO_CODECS })
+        require(audioCodecs.isNotEmpty() && audioCodecs.all { it in AUDIO_CODECS })
+        require(maxHeight > 0 && maxBitDepth in setOf(8, 10) && maxAudioChannels > 0)
+        require(maxBitDepth == 8 || "hevc" in videoCodecs) { "Main 10 requires an HEVC decoder" }
     }
 
-    /** Return `true` when the capability profile declares native ASS/SSA subtitle support. */
-    fun supportsAssSubtitles(capabilities: ClientCapabilities): Boolean =
-        capabilities.subtitleFormats.any { it.equals("ass", ignoreCase = true) || it.equals("ssa", ignoreCase = true) }
+    companion object {
+        val VIDEO_CODECS = mapOf(
+            "h264" to "video/avc", "hevc" to "video/hevc",
+            "av1" to "video/av01", "vp9" to "video/x-vnd.on2.vp9",
+        )
+        val AUDIO_CODECS = mapOf(
+            "aac" to "audio/mp4a-latm", "ac3" to "audio/ac3", "eac3" to "audio/eac3",
+            "opus" to "audio/opus", "flac" to "audio/flac", "mp3" to "audio/mpeg",
+        )
+    }
 }

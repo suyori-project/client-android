@@ -1,6 +1,7 @@
 package io.suyori.android.ui
 
-import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -20,6 +21,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +52,9 @@ fun HomeScreen(
     shelves: List<RenderedShelf>,
     isAndroidTv: Boolean,
     pendingOfflineMutations: Int,
+    status: String?,
+    onRetry: () -> Unit,
+    onSignOut: () -> Unit,
     onSelectPlacement: (String) -> Unit,
     onOpenMediaLibrary: (CanonicalMedia) -> Unit,
     onPlayMedia: (CanonicalMedia) -> Unit,
@@ -61,7 +66,7 @@ fun HomeScreen(
             .padding(horizontal = if (isAndroidTv) 40.dp else 16.dp, vertical = 16.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -70,17 +75,18 @@ fun HomeScreen(
                     selected = placement == activePlacement,
                     onClick = { onSelectPlacement(placement) },
                     label = { Text(label) },
-                    modifier = Modifier.focusable(),
                 )
             }
-            Spacer(modifier = Modifier.weight(1f))
             if (pendingOfflineMutations > 0) {
                 AssistChip(
-                    onClick = {},
+                    onClick = onRetry,
                     label = { Text("Queued offline: $pendingOfflineMutations") },
                 )
             }
+            TextButton(onClick = onRetry) { Text("Refresh") }
+            TextButton(onClick = onSignOut) { Text("Sign out") }
         }
+        status?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
 
         Spacer(modifier = Modifier.height(16.dp))
 
@@ -165,8 +171,7 @@ private fun ShelfSection(
                         onClick = { onOpenMediaLibrary(media) },
                         modifier = Modifier
                             .width(180.dp)
-                            .height(124.dp)
-                            .focusable(),
+                            .height(124.dp),
                     ) {
                         MediaCardBody(
                             title = media.primaryTitle(),
