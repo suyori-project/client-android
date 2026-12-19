@@ -15,7 +15,6 @@ case "$api" in
   *) echo 'Use API 26 or 35.' >&2; exit 2 ;;
 esac
 name="suyori_api${api}_$$"
-emulator -accel-check
 ANDROID_AVD_HOME=$(mktemp -d "${RUNNER_TEMP:-/tmp}/suyori-avd.XXXXXXXX")
 export ANDROID_AVD_HOME
 log="$ANDROID_AVD_HOME/boot.log"
@@ -31,6 +30,11 @@ cleanup() {
 trap cleanup EXIT
 printf 'no\n' | avdmanager create avd --name "$name" --package "system-images;android-$api;default;x86_64" --device "$device"
 df -h "$ANDROID_AVD_HOME"
+if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+  echo 'The runner requires read and write access to /dev/kvm.' >&2
+  exit 1
+fi
+emulator -accel-check
 emulator -avd "$name" -port 5584 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
   -cores 2 -memory 2304 -gpu swiftshader_indirect -camera-back none -camera-front none >"$log" 2>&1 &
 emulator_pid=$!
