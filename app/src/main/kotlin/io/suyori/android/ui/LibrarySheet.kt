@@ -1,6 +1,8 @@
 package io.suyori.android.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -63,7 +65,7 @@ fun LibrarySheet(
         tonalElevation = 6.dp,
     ) {
         Column(
-            modifier = Modifier.padding(20.dp),
+            modifier = Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(
@@ -97,6 +99,7 @@ fun LibrarySheet(
                 Text(
                     text = "Episode Progress: $episodeProgress$capLabel",
                     style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.weight(1f),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { episodeProgress = (episodeProgress - 1).coerceAtLeast(0) }) {
@@ -127,7 +130,7 @@ fun LibrarySheet(
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
             ) {
@@ -138,7 +141,7 @@ fun LibrarySheet(
                     Text("Play")
                 }
                 Button(onClick = { onSave(selectedStatus, episodeProgress, scoreNormalized) }) {
-                    Text("Save Library Entry")
+                    Text("Save")
                 }
             }
         }

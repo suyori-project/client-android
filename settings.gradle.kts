@@ -34,3 +34,8 @@ val hasAndroidSdk =
 if (hasAndroidSdk) {
     include(":app")
 }
+
+// The deploy gate exercises the exact production binding on the host, without an Android SDK.
+if (hasAndroidSdk || providers.gradleProperty("suyori.includeBridge").orNull == "true") {
+    include(":bridge")
+}

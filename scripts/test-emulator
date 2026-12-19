@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# For disposable Linux CI runners. Never install on a connected personal device.
+set -euo pipefail
+: "${ANDROID_HOME:?Android SDK required}"
+export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+export ANDROID_SERIAL=emulator-5584
+if adb devices | awk 'NR>1 && NF {found=1} END {exit !found}'; then
+  echo 'This test requires an isolated adb server without attached devices.' >&2
+  exit 1
+fi
+name="suyori_api35_$$"
+printf 'no\n' | avdmanager create avd --name "$name" --package 'system-images;android-35;default;x86_64' --device pixel_5
+emulator -avd "$name" -port 5584 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
+  -cores 2 -memory 2304 -gpu swiftshader_indirect -no-skin -camera-back none -camera-front none \
+  >"${RUNNER_TEMP:-/tmp}/suyori-emulator.log" 2>&1 &
+emulator_pid=$!
+cleanup() {
+  kill "$emulator_pid" 2>/dev/null || true
+  wait "$emulator_pid" || true
+  avdmanager delete avd --name "$name" >/dev/null
+}
+trap cleanup EXIT
+deadline=$((SECONDS + 240))
+until [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; do
+  if ! kill -0 "$emulator_pid" 2>/dev/null || (( SECONDS >= deadline )); then
+    echo 'The isolated emulator did not boot in time.' >&2
+    exit 1
+  fi
+  sleep 2
+done
+for animation in window_animation_scale transition_animation_scale animator_duration_scale; do
+  adb shell settings put global "$animation" 0
+done
+adb shell input keyevent 82
+./gradlew :app:connectedDebugAndroidTest

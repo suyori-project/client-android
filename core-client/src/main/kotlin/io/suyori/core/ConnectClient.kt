@@ -1,67 +1,37 @@
 package io.suyori.core
 
 import kotlinx.serialization.KSerializer
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
-import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
+import kotlinx.serialization.serializer
+import okhttp3.OkHttpClient
+import java.io.IOException
 import java.time.Duration
 import java.time.Instant
 
-/** Structured error returned by ConnectRPC JSON endpoints. */
-class ConnectRpcException(
-    val code: String,
-    override val message: String,
-    val httpStatus: Int,
-) : RuntimeException("ConnectRPC [$code] (HTTP $httpStatus): $message")
-
-@Serializable
-private data class ConnectErrorBody(
-    val code: String? = null,
-    val message: String? = null,
-)
-
-/**
- * Typed ConnectRPC JSON client strictly scoped to the 7 Suyori Public API services
- * (`suyori.api.v1.*`). Contains zero `OpsService` or operational configuration calls.
- */
+/** Unary Connect JSON methods restricted to the Suyori Public API. All requests are blocking. */
 class SuyoriConnectClient(
     baseUrl: String,
     accessToken: String? = null,
     private val timeout: Duration = Duration.ofSeconds(15),
-    private val httpClient: HttpClient = HttpClient.newBuilder().connectTimeout(timeout).build(),
+    private val httpClient: OkHttpClient = OkHttpClient(),
+    private val userId: String? = null,
 ) {
-    private val normalizedBaseUrl: String = baseUrl.trim().trimEnd('/')
+    private val transport = ConnectTransport(
+        baseUrl, timeout, accessToken?.takeIf { it.isNotBlank() }?.let { SessionTokens(it) }, userId, httpClient,
+    )
 
-    @Volatile
-    private var bearerToken: String? = accessToken?.trim()?.takeIf { it.isNotEmpty() }
+    val endpoint: String get() = transport.origin
 
-    init {
-        val uri = URI.create(normalizedBaseUrl)
-        require(!uri.scheme.isNullOrBlank() && !uri.host.isNullOrBlank()) {
-            "baseUrl must include scheme and host (e.g. http://127.0.0.1:8080)"
-        }
-    }
-
-    /** Update or clear the active bearer access token. */
-    fun setAccessToken(token: String?) {
-        bearerToken = token?.trim()?.takeIf { it.isNotEmpty() }
-    }
-
-    /** Return a cloned client configured with the provided bearer token. */
     fun withBearerToken(token: String): SuyoriConnectClient {
-        require(token.isNotBlank()) { "bearer access token must not be empty" }
-        return SuyoriConnectClient(
-            baseUrl = normalizedBaseUrl,
-            accessToken = token,
-            timeout = timeout,
-            httpClient = httpClient,
-        )
+        require(token.isNotBlank())
+        return SuyoriConnectClient(endpoint, token, timeout, httpClient)
     }
 
-    /** Perform a unary ConnectRPC JSON call against one of the 7 public `suyori.api.v1.*` services. */
+    fun withSession(tokens: SessionTokens, userId: String): SuyoriConnectClient {
+        require(tokens.accessToken.isNotBlank() && userId.isNotBlank())
+        return SuyoriConnectClient(endpoint, timeout = timeout, httpClient = httpClient, userId = userId)
+            .also { it.transport.setSession(tokens) }
+    }
+
     fun <TReq, TRes> call(
         service: String,
         method: String,
@@ -69,92 +39,40 @@ class SuyoriConnectClient(
         requestSerializer: KSerializer<TReq>,
         responseSerializer: KSerializer<TRes>,
     ): TRes {
-        if (service !in PUBLIC_API_SERVICES) {
-            throw ConnectRpcException(
-                code = "permission_denied",
-                message = "Service \"$service\" is outside the Public API boundary",
-                httpStatus = 403,
-            )
-        }
-
-        val url = URI.create("$normalizedBaseUrl/suyori.api.v1.$service/$method")
-        val bodyJson = json.encodeToString(requestSerializer, request)
-        val builder = HttpRequest.newBuilder(url)
-            .timeout(timeout)
-            .header("Content-Type", "application/json")
-            .header("Connect-Protocol-Version", "1")
-            .POST(HttpRequest.BodyPublishers.ofString(bodyJson))
-
-        bearerToken?.let { token ->
-            builder.header("Authorization", "Bearer $token")
-        }
-
-        val response = httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString())
-        val rawBody = response.body().orEmpty()
-
-        if (response.statusCode() !in 200..299) {
-            val parsedError = runCatching {
-                if (rawBody.isNotBlank()) json.decodeFromString(ConnectErrorBody.serializer(), rawBody) else null
-            }.getOrNull()
-            throw ConnectRpcException(
-                code = parsedError?.code ?: "unknown",
-                message = parsedError?.message ?: "HTTP ${response.statusCode()}: ${rawBody.take(200)}",
-                httpStatus = response.statusCode(),
-            )
-        }
-
-        val normalizedJson = rawBody.trim().ifEmpty { "{}" }
-        return json.decodeFromString(responseSerializer, normalizedJson)
+        val body = wireJson.encodeToString(requestSerializer, request)
+        val response = transport.post(service, method, body)
+        return wireJson.decodeFromString(responseSerializer, response)
     }
+
+    private inline fun <reified Input, reified Output> rpc(service: String, method: String, value: Input): Output =
+        call(service, method, value, serializer(), serializer())
 
     // 1. AuthService
     val auth = AuthServiceApi()
 
     inner class AuthServiceApi {
+        fun logout() {
+            try {
+                rpc<LogoutRequest, LogoutResponse>("AuthService", "Logout", LogoutRequest())
+            } finally {
+                transport.setSession(null)
+            }
+        }
+
         fun listAuthProviders(): ListAuthProvidersResponse =
-            call(
-                "AuthService",
-                "ListAuthProviders",
-                ListAuthProvidersRequest(),
-                ListAuthProvidersRequest.serializer(),
-                ListAuthProvidersResponse.serializer(),
-            )
+            rpc("AuthService", "ListAuthProviders", ListAuthProvidersRequest())
 
         fun beginLogin(request: BeginLoginRequest): BeginLoginResponse =
-            call(
-                "AuthService",
-                "BeginLogin",
-                request,
-                BeginLoginRequest.serializer(),
-                BeginLoginResponse.serializer(),
-            )
+            rpc("AuthService", "BeginLogin", request)
 
         fun finishLogin(request: FinishLoginRequest): FinishLoginResponse =
-            call(
-                "AuthService",
-                "FinishLogin",
-                request,
-                FinishLoginRequest.serializer(),
-                FinishLoginResponse.serializer(),
-            )
+            rpc("AuthService", "FinishLogin", request)
 
         fun beginDeviceLogin(request: BeginDeviceLoginRequest): BeginDeviceLoginResponse =
-            call(
-                "AuthService",
-                "BeginDeviceLogin",
-                request,
-                BeginDeviceLoginRequest.serializer(),
-                BeginDeviceLoginResponse.serializer(),
-            )
+            rpc("AuthService", "BeginDeviceLogin", request)
 
         fun pollDeviceLogin(request: PollDeviceLoginRequest): PollDeviceLoginResponse =
-            call(
-                "AuthService",
-                "PollDeviceLogin",
-                request,
-                PollDeviceLoginRequest.serializer(),
-                PollDeviceLoginResponse.serializer(),
-            )
+            rpc("AuthService", "PollDeviceLogin", request)
     }
 
     // 2. ProfileService
@@ -162,58 +80,22 @@ class SuyoriConnectClient(
 
     inner class ProfileServiceApi {
         fun listProfiles(): ListProfilesResponse =
-            call(
-                "ProfileService",
-                "ListProfiles",
-                ListProfilesRequest(),
-                ListProfilesRequest.serializer(),
-                ListProfilesResponse.serializer(),
-            )
+            rpc("ProfileService", "ListProfiles", ListProfilesRequest())
 
         fun createProfile(request: CreateProfileRequest): CreateProfileResponse =
-            call(
-                "ProfileService",
-                "CreateProfile",
-                request,
-                CreateProfileRequest.serializer(),
-                CreateProfileResponse.serializer(),
-            )
+            rpc("ProfileService", "CreateProfile", request)
 
         fun updatePlaybackPreferences(request: UpdatePlaybackPreferencesRequest): UpdatePlaybackPreferencesResponse =
-            call(
-                "ProfileService",
-                "UpdatePlaybackPreferences",
-                request,
-                UpdatePlaybackPreferencesRequest.serializer(),
-                UpdatePlaybackPreferencesResponse.serializer(),
-            )
+            rpc("ProfileService", "UpdatePlaybackPreferences", request)
 
         fun startProfileTrackerOAuth(request: StartProfileTrackerOAuthRequest): StartProfileTrackerOAuthResponse =
-            call(
-                "ProfileService",
-                "StartProfileTrackerOAuth",
-                request,
-                StartProfileTrackerOAuthRequest.serializer(),
-                StartProfileTrackerOAuthResponse.serializer(),
-            )
+            rpc("ProfileService", "StartProfileTrackerOAuth", request)
 
         fun completeProfileTrackerOAuth(request: CompleteProfileTrackerOAuthRequest): CompleteProfileTrackerOAuthResponse =
-            call(
-                "ProfileService",
-                "CompleteProfileTrackerOAuth",
-                request,
-                CompleteProfileTrackerOAuthRequest.serializer(),
-                CompleteProfileTrackerOAuthResponse.serializer(),
-            )
+            rpc("ProfileService", "CompleteProfileTrackerOAuth", request)
 
         fun unlinkProfileTracker(request: UnlinkProfileTrackerRequest): UnlinkProfileTrackerResponse =
-            call(
-                "ProfileService",
-                "UnlinkProfileTracker",
-                request,
-                UnlinkProfileTrackerRequest.serializer(),
-                UnlinkProfileTrackerResponse.serializer(),
-            )
+            rpc("ProfileService", "UnlinkProfileTracker", request)
     }
 
     // 3. LibraryService
@@ -221,49 +103,19 @@ class SuyoriConnectClient(
 
     inner class LibraryServiceApi {
         fun getLibraryEntry(request: GetLibraryEntryRequest): GetLibraryEntryResponse =
-            call(
-                "LibraryService",
-                "GetLibraryEntry",
-                request,
-                GetLibraryEntryRequest.serializer(),
-                GetLibraryEntryResponse.serializer(),
-            )
+            rpc("LibraryService", "GetLibraryEntry", request)
 
         fun listLibraryEntries(request: ListLibraryEntriesRequest): ListLibraryEntriesResponse =
-            call(
-                "LibraryService",
-                "ListLibraryEntries",
-                request,
-                ListLibraryEntriesRequest.serializer(),
-                ListLibraryEntriesResponse.serializer(),
-            )
+            rpc("LibraryService", "ListLibraryEntries", request)
 
         fun updateLibraryEntry(request: UpdateLibraryEntryRequest): UpdateLibraryEntryResponse =
-            call(
-                "LibraryService",
-                "UpdateLibraryEntry",
-                request,
-                UpdateLibraryEntryRequest.serializer(),
-                UpdateLibraryEntryResponse.serializer(),
-            )
+            rpc("LibraryService", "UpdateLibraryEntry", request)
 
         fun markEpisodeWatched(request: MarkEpisodeWatchedRequest): MarkEpisodeWatchedResponse =
-            call(
-                "LibraryService",
-                "MarkEpisodeWatched",
-                request,
-                MarkEpisodeWatchedRequest.serializer(),
-                MarkEpisodeWatchedResponse.serializer(),
-            )
+            rpc("LibraryService", "MarkEpisodeWatched", request)
 
         fun resolveSyncConflict(request: ResolveSyncConflictRequest): ResolveSyncConflictResponse =
-            call(
-                "LibraryService",
-                "ResolveSyncConflict",
-                request,
-                ResolveSyncConflictRequest.serializer(),
-                ResolveSyncConflictResponse.serializer(),
-            )
+            rpc("LibraryService", "ResolveSyncConflict", request)
     }
 
     // 4. MediaService
@@ -271,22 +123,10 @@ class SuyoriConnectClient(
 
     inner class MediaServiceApi {
         fun getMedia(request: GetMediaRequest): GetMediaResponse =
-            call(
-                "MediaService",
-                "GetMedia",
-                request,
-                GetMediaRequest.serializer(),
-                GetMediaResponse.serializer(),
-            )
+            rpc("MediaService", "GetMedia", request)
 
         fun searchMedia(request: SearchMediaRequest): SearchMediaResponse =
-            call(
-                "MediaService",
-                "SearchMedia",
-                request,
-                SearchMediaRequest.serializer(),
-                SearchMediaResponse.serializer(),
-            )
+            rpc("MediaService", "SearchMedia", request)
     }
 
     // 5. ViewService
@@ -294,107 +134,89 @@ class SuyoriConnectClient(
 
     inner class ViewServiceApi {
         fun getLayout(request: GetLayoutRequest): GetLayoutResponse =
-            call(
-                "ViewService",
-                "GetLayout",
-                request,
-                GetLayoutRequest.serializer(),
-                GetLayoutResponse.serializer(),
-            )
+            rpc("ViewService", "GetLayout", request)
 
         fun evaluateSmartView(request: EvaluateSmartViewRequest): EvaluateSmartViewResponse =
-            call(
-                "ViewService",
-                "EvaluateSmartView",
-                request,
-                EvaluateSmartViewRequest.serializer(),
-                EvaluateSmartViewResponse.serializer(),
-            )
+            rpc("ViewService", "EvaluateSmartView", request)
     }
 
     // 6. PlaybackService
     val playback = PlaybackServiceApi()
 
     inner class PlaybackServiceApi {
+        fun fetchSubtitle(request: FetchSubtitleRequest): FetchSubtitleResponse =
+            rpc("PlaybackService", "FetchSubtitle", request)
+
+        fun stopPlaybackSession(request: StopPlaybackSessionRequest): StopPlaybackSessionResponse =
+            rpc("PlaybackService", "StopPlaybackSession", request)
+
         fun resolvePlayback(request: ResolvePlaybackRequest): ResolvePlaybackResponse =
-            call(
-                "PlaybackService",
-                "ResolvePlayback",
-                request,
-                ResolvePlaybackRequest.serializer(),
-                ResolvePlaybackResponse.serializer(),
-            )
+            rpc("PlaybackService", "ResolvePlayback", request)
 
         fun reportPlaybackProgress(request: ReportPlaybackProgressRequest): ReportPlaybackProgressResponse =
-            call(
-                "PlaybackService",
-                "ReportPlaybackProgress",
-                request,
-                ReportPlaybackProgressRequest.serializer(),
-                ReportPlaybackProgressResponse.serializer(),
-            )
+            rpc("PlaybackService", "ReportPlaybackProgress", request)
     }
 
     // 7. WatchTogetherService
     val watchTogether = WatchTogetherServiceApi()
 
     inner class WatchTogetherServiceApi {
+        fun getServerTime(): GetServerTimeResponse =
+            rpc("WatchTogetherService", "GetServerTime", GetServerTimeRequest())
+
+        fun subscribe(
+            profileId: String,
+            roomId: String,
+            onEvent: (WatchTogetherEvent) -> Unit,
+            onDisconnect: () -> Unit,
+        ): AutoCloseable = transport.subscribe(profileId, roomId, onEvent, onDisconnect)
+
         fun createWatchTogetherRoom(request: CreateWatchTogetherRoomRequest): CreateWatchTogetherRoomResponse =
-            call(
-                "WatchTogetherService",
-                "CreateWatchTogetherRoom",
-                request,
-                CreateWatchTogetherRoomRequest.serializer(),
-                CreateWatchTogetherRoomResponse.serializer(),
-            )
+            rpc("WatchTogetherService", "CreateWatchTogetherRoom", request)
 
         fun joinWatchTogetherRoom(request: JoinWatchTogetherRoomRequest): JoinWatchTogetherRoomResponse =
-            call(
-                "WatchTogetherService",
-                "JoinWatchTogetherRoom",
-                request,
-                JoinWatchTogetherRoomRequest.serializer(),
-                JoinWatchTogetherRoomResponse.serializer(),
-            )
+            rpc("WatchTogetherService", "JoinWatchTogetherRoom", request)
 
         fun syncWatchTogetherState(request: SyncWatchTogetherStateRequest): SyncWatchTogetherStateResponse =
-            call(
-                "WatchTogetherService",
-                "SyncWatchTogetherState",
-                request,
-                SyncWatchTogetherStateRequest.serializer(),
-                SyncWatchTogetherStateResponse.serializer(),
-            )
+            rpc("WatchTogetherService", "SyncWatchTogetherState", request)
 
         fun leaveWatchTogetherRoom(request: LeaveWatchTogetherRoomRequest): LeaveWatchTogetherRoomResponse =
-            call(
-                "WatchTogetherService",
-                "LeaveWatchTogetherRoom",
-                request,
-                LeaveWatchTogetherRoomRequest.serializer(),
-                LeaveWatchTogetherRoomResponse.serializer(),
-            )
+            rpc("WatchTogetherService", "LeaveWatchTogetherRoom", request)
     }
 
-    /** Replay every ready mutation in an [OfflineProgressQueue] against `LibraryService`. */
+    /** Replay queued edits with their original idempotency keys. */
     fun flushOfflineQueue(
         queue: OfflineProgressQueue,
         now: Instant = Instant.now(),
     ): DrainReport =
         queue.flushWith(now) { item ->
-            runCatching {
+            try {
                 when (val payload = item.payload) {
                     is OfflineMutation.EpisodeProgress -> {
-                        library.markEpisodeWatched(payload.toMarkEpisodeWatchedRequest(item.idempotencyKey))
+                        // Core auto-completes at 85%. Preserve an explicit unwatched value after a late seek.
+                        val duration = payload.durationSeconds ?: 0.0
+                        val lateSeek = duration > 0.0 && (payload.positionSeconds ?: 0.0) >= duration * 0.85
+                        if (payload.canonicalEpisodeId.isNotBlank() && (payload.watched || lateSeek)) {
+                            library.markEpisodeWatched(payload.toMarkEpisodeWatchedRequest(item.idempotencyKey))
+                        } else {
+                            val sample = payload.toReportPlaybackProgressRequest(item.idempotencyKey, item.updatedAt)
+                                ?: return@flushWith DrainAction.Drop("missing progress")
+                            playback.reportPlaybackProgress(sample)
+                        }
                     }
                     is OfflineMutation.LibraryUpdate -> {
                         library.updateLibraryEntry(payload.toUpdateLibraryEntryRequest(item.idempotencyKey))
                     }
                 }
-            }.fold(
-                onSuccess = { DrainAction.Ack },
-                onFailure = { err -> DrainAction.Retry(err.message ?: err.javaClass.simpleName) },
-            )
+                DrainAction.Ack
+            } catch (e: IOException) {
+                DrainAction.Retry("unavailable")
+            } catch (e: ConnectRpcException) {
+                when (e.code) {
+                    "invalid_argument", "permission_denied", "not_found" -> DrainAction.Drop(e.code)
+                    else -> DrainAction.Retry(e.code)
+                }
+            }
         }
 
     companion object {
@@ -407,10 +229,5 @@ class SuyoriConnectClient(
             "PlaybackService",
             "WatchTogetherService",
         )
-
-        internal val json: Json = Json {
-            ignoreUnknownKeys = true
-            explicitNulls = false
-        }
     }
 }

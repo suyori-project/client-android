@@ -8,11 +8,18 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     permissions:
       contents: read
+    env:
+      RUSTUP_TOOLCHAIN: 1.98.1
+      NDK_VERSION: 27.2.12479018
+      CARGO_BUILD_JOBS: 3
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-java@v4
         with:
@@ -23,8 +30,31 @@ jobs:
         with:
           gradle-version: "8.14.8"
 
-      - name: Run pure-Kotlin core-client test suite
-        run: gradle :core-client:test
+      - name: Test the JVM client without an Android SDK
+        run: env -u ANDROID_HOME -u ANDROID_SDK_ROOT gradle :core-client:test
+
+      - name: Prepare native toolchain and Android SDK
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update \
+            --target aarch64-linux-android,x86_64-linux-android,armv7-linux-androideabi
+          sdkmanager --install "ndk;$NDK_VERSION" "platforms;android-35" "build-tools;35.0.0" \
+            "emulator" "system-images;android-35;default;x86_64"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          sudo apt-get update -qq
+          sudo apt-get install --no-install-recommends -y ffmpeg acl
+
+      - name: Generate UniFFI bindings and compile native libraries
+        run: scripts/build-client-core
+
+      - name: Test the host bridge and assemble debug APKs
+        run: |
+          scripts/make-test-media
+          gradle :bridge:test :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
+
+      - name: Exercise the installed APK on Android 15
+        run: |
+          sudo setfacl -m "u:$USER:rw" /dev/kvm
+          scripts/test-emulator
 
   hygiene:
     uses: suyori-project/.github/.github/workflows/reusable-public-hygiene.yml@main

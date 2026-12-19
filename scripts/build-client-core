@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+mode=${1:-android}
+[[ "$mode" == android || "$mode" == host ]] || { echo 'Expected android or host.' >&2; exit 2; }
+
+rev=$(<"$root/gradle/client-core.rev")
+[[ "$rev" =~ ^[0-9a-f]{40}$ ]] || { echo 'Missing client-core revision.' >&2; exit 1; }
+checkout="$root/build/client-core/$rev"
+if [[ ! -d "$checkout/.git" ]]; then
+  git init --quiet "$checkout"
+fi
+if ! git -C "$checkout" rev-parse --verify --quiet HEAD >/dev/null; then
+  git -C "$checkout" fetch -q --depth=1 https://github.com/suyori-project/client-core.git "$rev"
+  git -C "$checkout" checkout -q --detach "$rev"
+fi
+[[ $(git -C "$checkout" rev-parse HEAD) == "$rev" && -z $(git -C "$checkout" status --porcelain) ]] ||
+  { echo 'Unexpected changes in the pinned client-core checkout.' >&2; exit 1; }
+
+# Generate from the host cdylib; Android cannot execute a host binary or vice versa.
+cd "$checkout/bindings/android"
+export CARGO_TARGET_DIR="$root/build/client-core/target"
+generated="$root/bridge/build/generated/uniffi"
+cargo build --locked --no-default-features --features uniffi --lib
+case "$(uname -s)" in
+  Linux) library=libsuyori_client_core.so ;;
+  Darwin) library=libsuyori_client_core.dylib ;;
+  *) echo 'Use a Linux or macOS host.' >&2; exit 1 ;;
+esac
+cargo run --locked --no-default-features --features bindgen --bin uniffi-bindgen -- \
+  generate --library "$CARGO_TARGET_DIR/debug/$library" --metadata-no-deps --no-format \
+  --language kotlin --out-dir "$generated/kotlin"
+printf '%s\n' "$rev" >"$generated/host.rev"
+if [[ "$mode" == host ]]; then exit 0; fi
+
+: "${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME to the Android NDK installation}"
+case "$(uname -s)" in
+  Linux) host=linux-x86_64 ;;
+  Darwin) host=darwin-x86_64 ;;
+esac
+tools="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$host/bin"
+abis=(arm64-v8a x86_64 armeabi-v7a)
+for abi in "${abis[@]}"; do
+  case "$abi" in
+    arm64-v8a) target=aarch64-linux-android ;;
+    x86_64) target=x86_64-linux-android ;;
+    armeabi-v7a) target=armv7-linux-androideabi ;;
+  esac
+  linker="$tools/${target/armv7-/armv7a-}26-clang"
+  [[ -x "$linker" ]] || { echo "Android NDK linker unavailable for $abi" >&2; exit 1; }
+  variable=$(echo "$target" | tr '[:lower:]-' '[:upper:]_')
+  env "CARGO_TARGET_${variable}_LINKER=$linker" \
+    "CARGO_TARGET_${variable}_RUSTFLAGS=-C link-arg=-Wl,-z,max-page-size=16384" \
+    cargo build --locked --release --no-default-features --features uniffi --lib --target "$target"
+  out="$root/app/build/generated/jniLibs/$abi"
+  mkdir -p "$out"
+  "$tools/llvm-strip" --strip-unneeded -o "$out/libsuyori_client_core.so" \
+    "$CARGO_TARGET_DIR/$target/release/libsuyori_client_core.so"
+done
+printf '%s\n' "$rev" >"$root/app/build/generated/android.rev"

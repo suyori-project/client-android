@@ -32,7 +32,7 @@ class ConnectClientTest {
             seenPaths.add(path)
             seenAuthHeaders.add(exchange.requestHeaders.getFirst("Authorization"))
             seenProtocolVersions.add(exchange.requestHeaders.getFirst("Connect-Protocol-Version"))
-            val requestBody = exchange.requestBody.readBytes().toString(StandardCharsets.UTF_8)
+            exchange.requestBody.close()
 
             val (status, responseBody) = when (path) {
                 "/suyori.api.v1.AuthService/ListAuthProviders" -> 200 to """
@@ -57,11 +57,7 @@ class ConnectClientTest {
                     {"media":{"ref":{"canonicalId":"media-01","domain":"MEDIA_DOMAIN_ANIME"},"metadata":{"domain":"MEDIA_DOMAIN_ANIME","titles":[{"language":"en","value":"Starlight Chronicle"}]}}}
                 """.trimIndent()
                 "/suyori.api.v1.PlaybackService/ResolvePlayback" -> {
-                    val mode = if (requestBody.contains("libmpv")) {
-                        "DELIVERY_MODE_DIRECT_REDIRECT"
-                    } else {
-                        "DELIVERY_MODE_DIRECT_STREAM"
-                    }
+                    val mode = "DELIVERY_MODE_DIRECT_STREAM"
                     200 to """
                         {
                           "primaryStream":{"sessionId":"s-1","deliveryMode":"$mode","streamUrl":"https://cdn.example.org/ep01.mkv","container":"mkv","videoCodec":"hevc","audioCodec":"aac","hdrProfile":"HDR_PROFILE_HDR10","width":3840,"height":2160},
@@ -142,18 +138,18 @@ class ConnectClientTest {
         val media = client.media.getMedia(GetMediaRequest("prof-1", "media-01"))
         assertEquals("Starlight Chronicle", media.media?.primaryTitle())
 
-        // 5. PlaybackService (Media3 vs libmpv capability negotiation)
-        val tvMpvRes = client.playback.resolvePlayback(
+        // 5. PlaybackService (Media3)
+        val result = client.playback.resolvePlayback(
             ResolvePlaybackRequest(
                 profileId = "prof-1",
                 canonicalMediaId = "media-01",
                 canonicalEpisodeId = "ep-01",
-                client = PlayerCapabilities.androidTvCapabilities("shield-tv", useLibmpv = true),
+                client = ClientCapabilities("device", "android", "media3_exoplayer"),
             ),
         )
-        assertEquals(DeliveryMode.DELIVERY_MODE_DIRECT_REDIRECT, tvMpvRes.trace?.selectedMode)
-        assertEquals("ass", tvMpvRes.subtitles.first().format)
-        assertEquals(MediaSegmentKind.MEDIA_SEGMENT_KIND_INTRO, tvMpvRes.segments.first().kind)
+        assertEquals(DeliveryMode.DELIVERY_MODE_DIRECT_STREAM, result.trace?.selectedMode)
+        assertEquals("ass", result.subtitles.first().format)
+        assertEquals(MediaSegmentKind.MEDIA_SEGMENT_KIND_INTRO, result.segments.first().kind)
 
         // 6. LibraryService via OfflineProgressQueue.flushOfflineQueue
         val queue = OfflineProgressQueue()
