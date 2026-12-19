@@ -16,6 +16,8 @@ jobs:
       RUSTUP_TOOLCHAIN: 1.98.1
       NDK_VERSION: 27.2.12479018
       CARGO_BUILD_JOBS: 3
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,11 +40,16 @@ jobs:
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update \
             --target aarch64-linux-android,x86_64-linux-android,armv7-linux-androideabi
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
-            "ndk;$NDK_VERSION" "platforms;android-35" "build-tools;35.0.0" \
-            "emulator" "system-images;android-35;default;x86_64" "system-images;android-26;default;x86_64"
+            "ndk;$NDK_VERSION" "platforms;android-35" "build-tools;35.0.0" "emulator"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
           sudo apt-get update -qq
           sudo apt-get install --no-install-recommends -y ffmpeg acl
+
+      - name: Check the hosted runner can boot Android
+        run: |
+          sudo setfacl -m "u:$USER:rw" /dev/kvm
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "system-images;android-26;default;x86_64"
+          scripts/test-emulator 26 --check-boot
 
       - name: Generate UniFFI bindings and compile native libraries
         run: scripts/build-client-core
@@ -54,8 +61,12 @@ jobs:
 
       - name: Exercise the installed APK on Android 8 and 15
         run: |
-          sudo setfacl -m "u:$USER:rw" /dev/kvm
+          # Keep one system image on this disposable runner. Native libraries are already in the APK.
+          cargo clean --locked --target-dir "$PWD/build/client-core/target" \
+            --manifest-path "$PWD/build/client-core/$(cat gradle/client-core.rev)/bindings/android/Cargo.toml"
           scripts/test-emulator 26
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --uninstall "system-images;android-26;default;x86_64"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "system-images;android-35;default;x86_64"
           scripts/test-emulator 35
 
   hygiene:

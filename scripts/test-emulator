@@ -15,25 +15,39 @@ case "$api" in
   *) echo 'Use API 26 or 35.' >&2; exit 2 ;;
 esac
 name="suyori_api${api}_$$"
-printf 'no\n' | avdmanager create avd --name "$name" --package "system-images;android-$api;default;x86_64" --device "$device"
-emulator -avd "$name" -port 5584 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
-  -cores 2 -memory 2304 -gpu swiftshader_indirect -no-skin -camera-back none -camera-front none \
-  >"${RUNNER_TEMP:-/tmp}/suyori-emulator.log" 2>&1 &
-emulator_pid=$!
+emulator -accel-check
+ANDROID_AVD_HOME=$(mktemp -d "${RUNNER_TEMP:-/tmp}/suyori-avd.XXXXXXXX")
+export ANDROID_AVD_HOME
+log="$ANDROID_AVD_HOME/boot.log"
 cleanup() {
-  kill "$emulator_pid" 2>/dev/null || true
-  wait "$emulator_pid" || true
-  avdmanager delete avd --name "$name" >/dev/null
+  if [[ -n "${emulator_pid:-}" ]]; then
+    kill "$emulator_pid" 2>/dev/null || true
+    wait "$emulator_pid" || true
+  fi
+  avdmanager delete avd --name "$name" >/dev/null || true
+  rm -f -- "$log"
+  rmdir "$ANDROID_AVD_HOME" || true
 }
 trap cleanup EXIT
+printf 'no\n' | avdmanager create avd --name "$name" --package "system-images;android-$api;default;x86_64" --device "$device"
+df -h "$ANDROID_AVD_HOME"
+emulator -avd "$name" -port 5584 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
+  -cores 2 -memory 2304 -gpu swiftshader_indirect -camera-back none -camera-front none >"$log" 2>&1 &
+emulator_pid=$!
 deadline=$((SECONDS + 240))
 until [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; do
   if ! kill -0 "$emulator_pid" 2>/dev/null || (( SECONDS >= deadline )); then
-    echo 'The isolated emulator did not boot in time.' >&2
+    echo "Android API $api failed to boot." >&2
+    grep -iE 'error|fatal|panic|kvm|disk|partition|space|permission|not found|unsupported' "$log" |
+      grep -viE 'token|password|authorization|secret|credential|[?]' | tail -20 >&2 || true
     exit 1
   fi
   sleep 2
 done
+if [[ ${2:-} == --check-boot ]]; then
+  echo "Android API $api booted with KVM."
+  exit 0
+fi
 for animation in window_animation_scale transition_animation_scale animator_duration_scale; do
   adb shell settings put global "$animation" 0
 done
