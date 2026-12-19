@@ -37,8 +37,9 @@ jobs:
         run: |
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update \
             --target aarch64-linux-android,x86_64-linux-android,armv7-linux-androideabi
-          sdkmanager --install "ndk;$NDK_VERSION" "platforms;android-35" "build-tools;35.0.0" \
-            "emulator" "system-images;android-35;default;x86_64"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "ndk;$NDK_VERSION" "platforms;android-35" "build-tools;35.0.0" \
+            "emulator" "system-images;android-35;default;x86_64" "system-images;android-26;default;x86_64"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
           sudo apt-get update -qq
           sudo apt-get install --no-install-recommends -y ffmpeg acl
@@ -51,10 +52,11 @@ jobs:
           scripts/make-test-media
           gradle :bridge:test :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
 
-      - name: Exercise the installed APK on Android 15
+      - name: Exercise the installed APK on Android 8 and 15
         run: |
           sudo setfacl -m "u:$USER:rw" /dev/kvm
-          scripts/test-emulator
+          scripts/test-emulator 26
+          scripts/test-emulator 35
 
   hygiene:
     uses: suyori-project/.github/.github/workflows/reusable-public-hygiene.yml@main

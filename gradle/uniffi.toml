@@ -1,0 +1,4 @@
+# Reference.reachabilityFence is unavailable on Android 8 (API 26 and 27).
+# Keep UniFFI's native handle lifetime protection on those runtimes.
+[defaults.bindings.kotlin]
+java_8_compatible = true

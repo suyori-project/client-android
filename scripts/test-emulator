@@ -8,8 +8,14 @@ if adb devices | awk 'NR>1 && NF {found=1} END {exit !found}'; then
   echo 'This test requires an isolated adb server without attached devices.' >&2
   exit 1
 fi
-name="suyori_api35_$$"
-printf 'no\n' | avdmanager create avd --name "$name" --package 'system-images;android-35;default;x86_64' --device pixel_5
+api=${1:-35}
+case "$api" in
+  26) device=pixel_2 ;;
+  35) device=pixel_5 ;;
+  *) echo 'Use API 26 or 35.' >&2; exit 2 ;;
+esac
+name="suyori_api${api}_$$"
+printf 'no\n' | avdmanager create avd --name "$name" --package "system-images;android-$api;default;x86_64" --device "$device"
 emulator -avd "$name" -port 5584 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
   -cores 2 -memory 2304 -gpu swiftshader_indirect -no-skin -camera-back none -camera-front none \
   >"${RUNNER_TEMP:-/tmp}/suyori-emulator.log" 2>&1 &

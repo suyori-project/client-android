@@ -22,11 +22,12 @@ The app uses OkHttp for the [public API](https://github.com/suyori-project/contr
 
 ## Testing playback
 
-On a disposable Linux runner with KVM, install the default Android 35 x86_64 emulator image and FFmpeg with libx264. After the native build, run the following commands.
+On a disposable Linux runner with KVM, install the default x86_64 emulator images for API 26 and 35 and FFmpeg with libx264. After the native build, run the following commands.
 
 ```sh
 scripts/make-test-media
-scripts/test-emulator
+scripts/test-emulator 26
+scripts/test-emulator 35
 ```
 
 The test generates a moving video with audio, drives the installed app through device sign-in and verifies distinct decoded frames, drawn WebVTT and ASS cues, seeking, offline recovery, room control and teardown. Separate tests cover all six library statuses and Android TV D-pad selection. The runner requires an empty adb device list. The debug network policy allows loopback HTTP for local test fixtures.

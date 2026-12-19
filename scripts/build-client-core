@@ -29,7 +29,7 @@ case "$(uname -s)" in
 esac
 cargo run --locked --no-default-features --features bindgen --bin uniffi-bindgen -- \
   generate --library "$CARGO_TARGET_DIR/debug/$library" --metadata-no-deps --no-format \
-  --language kotlin --out-dir "$generated/kotlin"
+  --config "$root/gradle/uniffi.toml" --language kotlin --out-dir "$generated/kotlin"
 printf '%s\n' "$rev" >"$generated/host.rev"
 if [[ "$mode" == host ]]; then exit 0; fi
 
