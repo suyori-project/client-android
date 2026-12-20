@@ -11,18 +11,23 @@ import androidx.compose.material3.MaterialTheme
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
-import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.media3.ui.PlayerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -78,8 +83,23 @@ class PlaybackTest {
             }
         }
         signIn()
-        ui.onNodeWithText("Signal test").performSemanticsAction(SemanticsActions.RequestFocus)
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+        // The shelf can be composed while the login keyboard is still going away.
+        await("TV window ready for D-pad input") {
+            ui.runOnUiThread {
+                val window = ui.activity.window
+                val insets = ViewCompat.getRootWindowInsets(window.decorView)
+                window.decorView.hasWindowFocus() && insets?.isVisible(WindowInsetsCompat.Type.ime()) == false
+            }
+        }
+        val keys = InstrumentationRegistry.getInstrumentation()
+        // A real direction key leaves touch mode and enters the top row.
+        ui.onNodeWithText("Home").assertIsDisplayed()
+        keys.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+        awaitFocus("Home")
+        keys.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+        awaitFocus("Signal test")
+        keys.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("TV title selection") { server.requests.any { it.endsWith("/GetMedia") } }
         await("TV video") { playingWith("Visible subtitle") }
         tap("Watch Together")
         ui.onNode(hasSetTextAction()).performTextInput("room")
@@ -115,10 +135,7 @@ class PlaybackTest {
         tap("Signal test")
         tap("Play")
         await("decoder and signed subtitle") { playingWith("Visible subtitle") }
-        val first = frame()
-        val start = position()
-        await("advancing video clock") { position() > start + 700 }
-        assertFalse("two rendered frames must differ", first.sameAs(frame()))
+        assertFramesAdvance()
         assertCaptionsDrawn()
 
         tap("Pause")
@@ -163,6 +180,13 @@ class PlaybackTest {
         assertTrue(ui.runOnUiThread { playerView() == null })
     }
 
+    private fun awaitFocus(label: String) {
+        await("D-pad focus on $label") {
+            ui.onAllNodes(hasText(label) and isFocused()).fetchSemanticsNodes().size == 1
+        }
+        ui.onNodeWithText(label).assertIsDisplayed().assertHasClickAction().assertIsFocused()
+    }
+
     private fun playingWith(text: String): Boolean = ui.runOnUiThread {
         val player = playerView()?.player ?: return@runOnUiThread false
         player.isPlaying && player.currentCues.cues.any { it.text?.toString() == text }
@@ -186,6 +210,28 @@ class PlaybackTest {
             return null
         }
         return walk(ui.activity.window.decorView)
+    }
+
+    private fun assertFramesAdvance() {
+        // PixelCopy can see the previous buffer after the playback clock moves.
+        // Sample at distinct playback positions and still fail a frozen surface.
+        val first = frame()
+        try {
+            var next = position() + 700
+            await("advancing playback clock and different rendered frames", 10_000) {
+                val now = position()
+                if (now < next) return@await false
+                next = now + 200
+                val current = frame()
+                try {
+                    !first.sameAs(current)
+                } finally {
+                    current.recycle()
+                }
+            }
+        } finally {
+            first.recycle()
+        }
     }
 
     private fun frame(): Bitmap {
@@ -223,7 +269,11 @@ class PlaybackTest {
                 "$selected ${player?.currentCues?.cues?.size} playing=${player?.isPlaying}"
             }
             val calls = server.requests.map { it.substringAfterLast('/') }.groupingBy { it }.eachCount()
-            throw AssertionError("Waiting for $label ($detail, $calls)", e)
+            val focused = ui.onAllNodes(isFocused()).fetchSemanticsNodes().map { node ->
+                listOf("Home", "Anime", "Shows", "Movies", "Refresh", "Sign out", "Signal test")
+                    .firstOrNull { hasText(it).matches(node) } ?: "other"
+            }
+            throw AssertionError("Waiting for $label ($detail, focused=$focused, $calls)", e)
         }
     }
 }
