@@ -16,9 +16,13 @@ if [[ $# == 3 ]]; then
   signing=$(cd "$3" && pwd)
   umask 077
   java "$root/tools/SigningCertificate.java" "$signing"
-  build+=("-Psuyori.signingDir=$signing" --no-daemon)
+  build+=("-Psuyori.signingDir=$signing")
   verify+=(--certificate "$signing/certificate.sha256")
 fi
 cd "$root"
-./gradlew --max-workers 2 --no-configuration-cache --no-build-cache "${build[@]}" :app:assembleRelease
+# Parallel R8 runs can disagree on synthetic constructors in the ART profile.
+# Use a fresh JVM and regenerate the profile even after an earlier local release build.
+./gradlew --max-workers 2 --no-daemon --no-configuration-cache --no-build-cache \
+  -Dcom.android.tools.r8.deterministicdebugging=true "${build[@]}" \
+  :app:minifyReleaseWithR8 --rerun :app:assembleRelease
 python3 tools/verify_apks.py "${verify[@]}"
