@@ -8,7 +8,7 @@ Use JDK 21 and the included Gradle wrapper. The JVM-only API and queue tests can
 
 ## Building the app
 
-Use Linux or macOS with the Android 35 SDK, build tools 35.0.0, NDK 27.2.12479018, Rust and a C linker. Set `ANDROID_HOME` and `ANDROID_NDK_HOME` to the SDK and NDK directories. CI uses Rust 1.98.1.
+Use Linux or macOS with the Android 35 SDK, build tools 35.0.0, NDK 27.2.12479018, Python 3, Rust and a C linker. Set `ANDROID_HOME` and `ANDROID_NDK_HOME` to the SDK and NDK directories. CI uses Rust 1.98.1.
 
 ```sh
 rustup target add aarch64-linux-android x86_64-linux-android armv7-linux-androideabi
@@ -19,6 +19,34 @@ scripts/build-client-core
 The build script checks out [client-core](https://github.com/suyori-project/client-core) at [the pinned revision](gradle/client-core.rev). It generates the Kotlin bindings from a host library and compiles a separate library for each Android ABI. Run the script again after cleaning or changing the pin. The APK is in `app/build/outputs/apk/debug/`.
 
 The app uses OkHttp for the [public API](https://github.com/suyori-project/contracts) and authenticated room subscriptions. Session credentials remain in memory. UniFFI supplies PKCE, the Media3 capability declaration and the offline playback queue. Android Keystore protects queue snapshots scoped to the server, user and profile.
+
+## Release verification
+
+On Linux, install the Android SDK command-line tools, `unzip`, `openssl` and GNU coreutils. From a clean commit after the native build, use an empty directory for the output.
+
+```sh
+output=$(mktemp -d)
+scripts/package-apks 0.1.0 "$output"
+scripts/check-rebuild 0.1.0 "$output"
+scripts/test-signing 0.1.0 "$output"
+```
+
+`package-apks` runs `:app:assembleRelease` and checks both optimized APKs. It verifies the manifest, real Media3 classes, native ABIs and alignment, the pinned client-core libraries, license files and SHA-256 checksums. The arm64-v8a APK contains only 64-bit ARM libraries. The universal APK adds armeabi-v7a and x86_64.
+
+`check-rebuild` builds an independent `git archive HEAD` with the same toolchain and compares SHA-256 checksums. `test-signing` uses a disposable keystore and verifies both signature schemes, the signing certificate and every packaged file against the unsigned inputs. Never distribute these test APKs.
+
+### Tagged builds
+
+The [APK workflow](.github/workflows/apk.yml) publishes only for numeric `vMAJOR.MINOR.PATCH` tags pointing to a verified commit on `main`. Each component supports up to three digits. Android’s version code is `major × 1000000 + minor × 1000 + patch`. The signing step reads the following repository secrets.
+
+| Secret | Contents |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | Base64-encoded release keystore |
+| `ANDROID_KEYSTORE_PASSWORD` | Keystore password |
+| `ANDROID_KEY_ALIAS` | Signing key alias |
+| `ANDROID_KEY_PASSWORD` | Signing key password |
+
+The workflow stages signing inputs in a temporary private directory, verifies APK v2 and v3 signatures against the keystore certificate and compares all payload files with the reproducible unsigned build. It publishes both signed APKs and `SHA256SUMS` together. Pull requests and pushes to `main` receive unsigned verification artifacts only.
 
 ## Testing playback
 

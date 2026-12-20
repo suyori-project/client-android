@@ -20,4 +20,6 @@ To watch with someone else, open the same title and episode. Choose **Watch Toge
 
 ## Building and licensing
 
+Tagged builds use the [Releases page](https://github.com/suyori-project/client-android/releases). Choose the arm64-v8a APK for a 64-bit ARM device. The universal APK also supports 32-bit ARM and x86_64. To check a download, compare its SHA-256 hash with the corresponding entry in `SHA256SUMS`. Pull request builds are unsigned and intended for verification.
+
 See [CONTRIBUTING.md](CONTRIBUTING.md) for build requirements, APK assembly and device tests. Suyori for Android is licensed under [GPL-3.0-or-later](LICENSE). Bundled components are listed in [third-party notices](THIRD_PARTY_NOTICES.md).
