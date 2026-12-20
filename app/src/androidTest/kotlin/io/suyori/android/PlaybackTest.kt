@@ -115,10 +115,7 @@ class PlaybackTest {
         tap("Signal test")
         tap("Play")
         await("decoder and signed subtitle") { playingWith("Visible subtitle") }
-        val first = frame()
-        val start = position()
-        await("advancing video clock") { position() > start + 700 }
-        assertFalse("two rendered frames must differ", first.sameAs(frame()))
+        assertFramesAdvance()
         assertCaptionsDrawn()
 
         tap("Pause")
@@ -186,6 +183,28 @@ class PlaybackTest {
             return null
         }
         return walk(ui.activity.window.decorView)
+    }
+
+    private fun assertFramesAdvance() {
+        // PixelCopy can see the previous buffer after the playback clock moves.
+        // Sample at distinct playback positions and still fail a frozen surface.
+        val first = frame()
+        try {
+            var next = position() + 700
+            await("advancing playback clock and different rendered frames", 10_000) {
+                val now = position()
+                if (now < next) return@await false
+                next = now + 200
+                val current = frame()
+                try {
+                    !first.sameAs(current)
+                } finally {
+                    current.recycle()
+                }
+            }
+        } finally {
+            first.recycle()
+        }
     }
 
     private fun frame(): Bitmap {
