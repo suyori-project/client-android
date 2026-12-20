@@ -1,3 +1,5 @@
+import com.android.build.api.variant.FilterConfiguration
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -5,26 +7,87 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+val releaseName = providers.gradleProperty("suyori.version").getOrElse("0.1.0")
+val components = releaseName.split('.').map { it.toInt() }
+require(components.size == 3 && components.all { it in 0..999 } && components.joinToString(".") == releaseName) {
+    "Use a numeric major.minor.patch version with up to three digits per component."
+}
+val releaseCode = components.fold(0) { code, value -> code * 1000 + value }
+require(releaseCode > 0)
+
+abstract class ReleaseNotices : DefaultTask() {
+    @get:InputFiles abstract val documents: ConfigurableFileCollection
+    @get:InputFiles abstract val licenses: ConfigurableFileCollection
+    @get:OutputDirectory abstract val output: DirectoryProperty
+    @get:Inject abstract val fileOps: FileSystemOperations
+
+    @TaskAction
+    fun collect() {
+        check(licenses.files.any { it.name == "Rust.txt" && it.isFile }) {
+            "Run scripts/build-client-core to collect the pinned native notices."
+        }
+        fileOps.sync {
+            from(documents)
+            from(licenses) { into("licenses") }
+            into(output)
+        }
+    }
+}
+
+val releaseNotices = tasks.register<ReleaseNotices>("releaseNotices") {
+    documents.from(rootProject.files("LICENSE", "THIRD_PARTY_NOTICES.md", "gradle/client-core.rev"))
+    licenses.from(rootProject.file("licenses"), layout.buildDirectory.file("generated/native-notices/Rust.txt"))
+}
+
 android {
     namespace = "io.suyori.android"
     compileSdk = 35
+    buildToolsVersion = "35.0.0"
     ndkVersion = "27.2.12479018"
 
     defaultConfig {
         applicationId = "io.suyori.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = releaseCode
+        versionName = releaseName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+    }
+
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = true
+        }
+    }
+    // JNA also ships legacy ABIs with no matching client-core build.
+    packaging.jniLibs.excludes += setOf("**/x86/*.so", "**/armeabi/*.so", "**/mips/*.so", "**/mips64/*.so")
+
+    // A missing or partial signing directory must never produce an unsigned release by accident.
+    providers.gradleProperty("suyori.signingDir").orNull?.let { path ->
+        val directory = file(path)
+        fun read(name: String): String =
+            directory.resolve(name).readText().trimEnd('\r', '\n').also { require(it.isNotEmpty()) }
+        signingConfigs.create("release") {
+            storeFile = directory.resolve("release.jks").also { require(it.isFile) }
+            storePassword = read("store-password")
+            keyAlias = read("alias")
+            keyPassword = read("key-password")
+            enableV1Signing = false
+            enableV2Signing = true
+            enableV3Signing = true
+            enableV4Signing = false
         }
     }
 
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
+            // A checkout and its corresponding source archive must package the same bytes.
+            vcsInfo.include = false
             isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -56,6 +119,17 @@ android {
                 assets.srcDir(layout.buildDirectory.dir("generated/live"))
             }
         }
+    }
+}
+
+androidComponents.onVariants { variant ->
+    if (variant.buildType == "release") {
+        variant.sources.assets?.addGeneratedSourceDirectory(releaseNotices, ReleaseNotices::output)
+    }
+    for (output in variant.outputs) {
+        val abi = output.filters.firstOrNull { it.filterType == FilterConfiguration.FilterType.ABI }?.identifier
+        // Instrumentation and development use one universal APK. Releases also get a small arm64 APK.
+        output.enabled.set(abi == null || (variant.buildType == "release" && abi == "arm64-v8a"))
     }
 }
 
@@ -108,7 +182,7 @@ tasks.named("preBuild") {
         check(built.isFile && built.readText().trim() == pin) {
             "Run scripts/build-client-core to compile the pinned native libraries."
         }
-        for (abi in android.defaultConfig.ndk.abiFilters) {
+        for (abi in listOf("arm64-v8a", "armeabi-v7a", "x86_64")) {
             check(layout.buildDirectory.file("generated/jniLibs/$abi/libsuyori_client_core.so").get().asFile.isFile) {
                 "Missing client-core library for $abi. Run scripts/build-client-core."
             }

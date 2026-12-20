@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Native libraries and generated bindings must already exist for this checkout.
+set -euo pipefail
+if [[ $# != 2 && $# != 3 ]]; then
+  echo "usage: $0 MAJOR.MINOR.PATCH OUTPUT_DIR [SIGNING_DIR]" >&2
+  exit 2
+fi
+version=$1
+[[ "$version" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]] || { echo 'Invalid version' >&2; exit 2; }
+mkdir -p "$2"
+output=$(cd "$2" && pwd)
+root=$(cd "$(dirname "$0")/.." && pwd)
+build=("-Psuyori.version=$version")
+verify=("$version" "$output")
+if [[ $# == 3 ]]; then
+  signing=$(cd "$3" && pwd)
+  umask 077
+  java "$root/tools/SigningCertificate.java" "$signing"
+  build+=("-Psuyori.signingDir=$signing" --no-daemon)
+  verify+=(--certificate "$signing/certificate.sha256")
+fi
+cd "$root"
+./gradlew --max-workers 2 --no-configuration-cache --no-build-cache "${build[@]}" :app:assembleRelease
+python3 tools/verify_apks.py "${verify[@]}"

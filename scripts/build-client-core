@@ -17,6 +17,13 @@ fi
 [[ $(git -C "$checkout" rev-parse HEAD) == "$rev" && -z $(git -C "$checkout" status --porcelain) ]] ||
   { echo 'Unexpected changes in the pinned client-core checkout.' >&2; exit 1; }
 
+# Both path crates must live below the workspace root. Otherwise Cargo hashes the
+# checkout's absolute path into the dependency's crate ID even with rustc path remapping.
+# Keep the adapter as the only workspace member, retaining its upstream lockfile.
+printf '[workspace]\nmembers = ["%s/bindings/android"]\nexclude = ["%s"]\nresolver = "3"\n' \
+  "$rev" "$rev" >"$root/build/client-core/Cargo.toml"
+cp "$checkout/bindings/android/Cargo.lock" "$root/build/client-core/Cargo.lock"
+
 # Generate from the host cdylib; Android cannot execute a host binary or vice versa.
 cd "$checkout/bindings/android"
 export CARGO_TARGET_DIR="$root/build/client-core/target"
@@ -49,12 +56,15 @@ for abi in "${abis[@]}"; do
   linker="$tools/${target/armv7-/armv7a-}26-clang"
   [[ -x "$linker" ]] || { echo "Android NDK linker unavailable for $abi" >&2; exit 1; }
   variable=$(echo "$target" | tr '[:lower:]-' '[:upper:]_')
-  env "CARGO_TARGET_${variable}_LINKER=$linker" \
-    "CARGO_TARGET_${variable}_RUSTFLAGS=-C link-arg=-Wl,-z,max-page-size=16384" \
+  # Keep the linker layout compatible with 16 KiB pages and local paths out of native diagnostics.
+  printf -v flags '%s\037' -C link-arg=-Wl,-z,max-page-size=16384 \
+    "--remap-path-prefix=$root=/source" "--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
+  env "CARGO_TARGET_${variable}_LINKER=$linker" "CARGO_ENCODED_RUSTFLAGS=${flags%$'\037'}" \
     cargo build --locked --release --no-default-features --features uniffi --lib --target "$target"
   out="$root/app/build/generated/jniLibs/$abi"
   mkdir -p "$out"
   "$tools/llvm-strip" --strip-unneeded -o "$out/libsuyori_client_core.so" \
     "$CARGO_TARGET_DIR/$target/release/libsuyori_client_core.so"
 done
+python3 "$root/tools/native_notices.py" "$root/app/build/generated/native-notices/Rust.txt"
 printf '%s\n' "$rev" >"$root/app/build/generated/android.rev"

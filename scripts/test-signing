@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Exercise the release variant using an isolated test keystore. Never publish these APKs.
+set -euo pipefail
+if [[ $# != 2 ]]; then
+  echo "usage: $0 VERSION UNSIGNED_DIR" >&2
+  exit 2
+fi
+root=$(cd "$(dirname "$0")/.." && pwd)
+unsigned=$(cd "$2" && pwd)
+cd "$root"
+umask 077
+dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/suyori-apk-test.XXXXXXXX")
+trap 'rm -rf -- "$dir"' EXIT
+openssl rand -hex 24 > "$dir/store-password"
+cp "$dir/store-password" "$dir/key-password"
+printf 'test-only' > "$dir/alias"
+keytool -genkeypair -noprompt -keystore "$dir/release.jks" -alias test-only -keyalg RSA -keysize 2048 \
+  -storetype PKCS12 -storepass:file "$dir/store-password" -keypass:file "$dir/key-password" \
+  -validity 1 -dname 'CN=Disposable Android Build Test'
+python3 - "$1" "$unsigned" "$dir" <<'PY'
+import base64
+from pathlib import Path
+import sys
+
+sys.path.insert(0, "tools")
+from sign_release import SECRETS, package
+
+directory = Path(sys.argv[3])
+values = {}
+for name, filename in SECRETS.items():
+    data = (directory / filename).read_bytes()
+    values[name] = base64.b64encode(data).decode() if filename == "release.jks" else data.decode().strip()
+package(sys.argv[1], Path(sys.argv[2]), directory / "signed", values)
+if values:
+    raise SystemExit("Signing inputs were retained")
+PY

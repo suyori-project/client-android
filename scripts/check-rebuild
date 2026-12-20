@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Build the committed source archive, with fresh Cargo and Gradle outputs, and compare every byte.
+set -euo pipefail
+if [[ $# != 2 ]]; then
+  echo "usage: $0 VERSION UNSIGNED_DIR" >&2
+  exit 2
+fi
+original=$(cd "$2" && pwd)
+root=$(cd "$(dirname "$0")/.." && pwd)
+dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/suyori-rebuild.XXXXXXXX")
+trap 'rm -rf -- "$dir"' EXIT
+git -C "$root" archive HEAD | tar -xf - -C "$dir"
+(
+  cd "$dir"
+  scripts/build-client-core
+  scripts/package-apks "$1" "$dir/unsigned"
+  cd unsigned
+  cmp SHA256SUMS "$original/SHA256SUMS"
+  sha256sum --check --strict "$original/SHA256SUMS"
+)
