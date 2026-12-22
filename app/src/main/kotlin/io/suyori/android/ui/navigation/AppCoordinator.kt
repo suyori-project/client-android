@@ -155,7 +155,7 @@ fun AppCoordinator(
         media: CanonicalMedia,
         episode: EpisodeRef?,
         episodes: List<EpisodeMetadata>,
-    ): () -> Unit = liveAutoNextHandler(
+    ): () -> Boolean = liveAutoNextHandler(
         isAutoNextEnabled = { autoNextEnabled },
         media = media,
         episode = episode,

@@ -3,6 +3,7 @@ package io.suyori.android.ui.streams
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -110,7 +112,7 @@ fun StreamSelectorSheet(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(SuyoriPalette.ModalBackdrop)
-                    .clickable(onClick = onDismiss),
+                    .pointerInput(Unit) { detectTapGestures { onDismiss() } },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
@@ -120,7 +122,7 @@ fun StreamSelectorSheet(
                         .clip(RoundedCornerShape(SuyoriRadii.Xl))
                         .background(SuyoriPalette.SurfaceElevated)
                         .border(1.dp, SuyoriPalette.BorderDefault, RoundedCornerShape(SuyoriRadii.Xl))
-                        .clickable(enabled = false) {},
+                        .pointerInput(Unit) { detectTapGestures {} },
                 ) {
                     content()
                 }

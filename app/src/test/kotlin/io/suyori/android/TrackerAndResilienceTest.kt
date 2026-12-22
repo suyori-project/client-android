@@ -8,15 +8,24 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.media3.common.Player
+import io.suyori.android.player.PlayerEngine
 import io.suyori.android.session.ProfileSync
+import io.suyori.android.session.Target
 import io.suyori.android.ui.auth.OidcCallback
 import io.suyori.android.ui.library.LibraryScreen
 import io.suyori.android.ui.library.ProfileSettingsScreen
+import io.suyori.android.ui.navigation.liveAutoNextHandler
 import io.suyori.android.ui.theme.SuyoriTheme
+import io.suyori.core.EpisodeRef
+import io.suyori.core.MediaStreamDescriptor
 import io.suyori.core.Profile
+import io.suyori.core.ResolvePlaybackResponse
 import io.suyori.core.SessionTokens
 import io.suyori.core.SuyoriConnectClient
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -201,5 +210,75 @@ class TrackerAndResilienceTest {
             rule.onAllNodesWithText("Couldn't load your library").fetchSemanticsNodes().isNotEmpty() &&
                 rule.onAllNodesWithText("Beyond the Northern Ridge").fetchSemanticsNodes().isEmpty()
         }
+    }
+
+    @Test
+    fun naturalPlaybackEndTeardownRunsUnlessAutoNextAdvances() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val client = SuyoriConnectClient(server.url).withSession(SessionTokens("tok-1"), "u-1")
+        val sync = ProfileSync(ctx, client, "u-1", "p-1")
+        val media = ScreenshotFixtures.detailMedia
+        val episodes = ScreenshotFixtures.detailEpisodes
+        val ep1 = episodes[0].episodeRef!!
+        val lastEp = episodes.last().episodeRef!!
+        val resolved = ResolvePlaybackResponse(
+            selectedOptionId = "opt-1",
+            primaryStream = MediaStreamDescriptor(sessionId = "sess-end", streamUrl = "https://stream.example.org/ep.mp4"),
+        )
+
+        // 1. Auto Next enabled with next episode -> advances, does NOT call onFinish.
+        val advanced = mutableListOf<EpisodeRef>()
+        val finishes1 = mutableListOf<String?>()
+        rule.runOnUiThread {
+            val engine = PlayerEngine(
+                context = ctx, profile = sync, target = Target("m-1", ep1.canonicalEpisodeId), resolved = resolved,
+                onEnded = liveAutoNextHandler({ true }, media, ep1, episodes) { _, next, _ -> advanced.add(next) },
+                onFinish = { finishes1.add(it) },
+            )
+            try {
+                engine.onRenderedFirstFrame()
+                engine.onPlaybackStateChanged(Player.STATE_ENDED)
+            } finally {
+                engine.release()
+            }
+        }
+        assertEquals(listOf(episodes[1].episodeRef), advanced)
+        assertTrue(finishes1.isEmpty())
+
+        // 2. Auto Next disabled -> falls through to onFinish(null) for clean teardown.
+        val finishes2 = mutableListOf<String?>()
+        rule.runOnUiThread {
+            val engine = PlayerEngine(
+                context = ctx, profile = sync, target = Target("m-1", ep1.canonicalEpisodeId), resolved = resolved,
+                onEnded = liveAutoNextHandler({ false }, media, ep1, episodes) { _, next, _ -> advanced.add(next) },
+                onFinish = { finishes2.add(it) },
+            )
+            try {
+                engine.onRenderedFirstFrame()
+                engine.onPlaybackStateChanged(Player.STATE_ENDED)
+            } finally {
+                engine.release()
+            }
+        }
+        assertEquals(listOf<String?>(null), finishes2)
+
+        // 3. Auto Next enabled on final episode (or movie: episode == null) -> returns false and calls onFinish(null).
+        val finishes3 = mutableListOf<String?>()
+        val movieHandler = liveAutoNextHandler({ true }, media, null, emptyList()) { _, _, _ -> error("should not advance") }
+        assertFalse(movieHandler())
+        rule.runOnUiThread {
+            val engine = PlayerEngine(
+                context = ctx, profile = sync, target = Target("m-1", lastEp.canonicalEpisodeId), resolved = resolved,
+                onEnded = liveAutoNextHandler({ true }, media, lastEp, episodes) { _, _, _ -> error("should not advance") },
+                onFinish = { finishes3.add(it) },
+            )
+            try {
+                engine.onRenderedFirstFrame()
+                engine.onPlaybackStateChanged(Player.STATE_ENDED)
+            } finally {
+                engine.release()
+            }
+        }
+        assertEquals(listOf<String?>(null), finishes3)
     }
 }

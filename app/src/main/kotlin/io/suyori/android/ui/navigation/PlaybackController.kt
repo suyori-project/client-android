@@ -65,9 +65,17 @@ internal fun liveAutoNextHandler(
     episode: EpisodeRef?,
     episodes: List<EpisodeMetadata>,
     onAdvance: (CanonicalMedia, EpisodeRef, List<EpisodeMetadata>) -> Unit,
-): () -> Unit = {
+): () -> Boolean = {
     if (isAutoNextEnabled()) {
-        nextEpisodeRef(episode, episodes)?.let { nextRef -> onAdvance(media, nextRef, episodes) }
+        val nextRef = nextEpisodeRef(episode, episodes)
+        if (nextRef != null) {
+            onAdvance(media, nextRef, episodes)
+            true
+        } else {
+            false
+        }
+    } else {
+        false
     }
 }
 
@@ -76,7 +84,7 @@ internal typealias EngineFactory = (
     resolved: ResolvePlaybackResponse,
     initialSeekSeconds: Double,
     onFailover: (PlaybackFailureReason) -> Boolean,
-    onEnded: (() -> Unit)?,
+    onEnded: (() -> Boolean)?,
 ) -> PlayerEngine
 
 /** Coordinates playback resolution, guarded Cache & Play polling, and transparent stream failover. */
@@ -169,7 +177,7 @@ internal class PlaybackController(
         acquireUncached: Boolean = false,
         initialSeekSeconds: Double = 0.0,
         excludedIds: MutableList<String> = mutableListOf(),
-        onNaturalEnd: (() -> Unit)? = null,
+        onNaturalEnd: (() -> Boolean)? = null,
     ) {
         val mediaId = media.ref?.canonicalId ?: return
         val episodeId = episode?.canonicalEpisodeId
@@ -233,7 +241,7 @@ internal class PlaybackController(
         resolved: ResolvePlaybackResponse,
         initialSeekSeconds: Double,
         excludedIds: MutableList<String>,
-        onNaturalEnd: (() -> Unit)?,
+        onNaturalEnd: (() -> Boolean)?,
     ) = withContext(Dispatchers.Main.immediate) {
         getActivePlayer()?.engine?.release()
         setStreamPicker(null)
@@ -253,7 +261,7 @@ internal class PlaybackController(
         episode: EpisodeRef?,
         episodes: List<EpisodeMetadata>,
         reason: PlaybackFailureReason,
-        onNaturalEnd: (() -> Unit)?,
+        onNaturalEnd: (() -> Boolean)?,
     ): Boolean {
         val current = getActivePlayer() ?: return false
         val failedSession = current.engine.resolved.primaryStream?.sessionId ?: return false
@@ -300,7 +308,7 @@ internal class PlaybackController(
         episodes: List<EpisodeMetadata>,
         option: RankedStreamOption,
         initialSeekSeconds: Double = 0.0,
-        onNaturalEnd: (() -> Unit)? = null,
+        onNaturalEnd: (() -> Boolean)? = null,
     ) {
         val mediaId = media.ref?.canonicalId ?: return
         val episodeId = episode?.canonicalEpisodeId

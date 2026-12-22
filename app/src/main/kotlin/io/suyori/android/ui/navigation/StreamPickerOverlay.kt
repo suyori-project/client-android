@@ -12,7 +12,7 @@ internal fun StreamPickerOverlay(
     picker: StreamPickerState,
     acquireState: AcquireUiState,
     playback: PlaybackController,
-    buildOnNaturalEnd: (CanonicalMedia, EpisodeRef?, List<EpisodeMetadata>) -> () -> Unit,
+    buildOnNaturalEnd: (CanonicalMedia, EpisodeRef?, List<EpisodeMetadata>) -> () -> Boolean,
     onDismiss: () -> Unit,
 ) {
     val subtitle = picker.episode?.let { "Episode ${it.episodeNumber}" } ?: picker.media.metadata?.releaseYear?.toString()

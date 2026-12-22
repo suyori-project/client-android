@@ -2,7 +2,7 @@ package io.suyori.android.ui.library
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +34,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +43,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -55,6 +59,7 @@ import io.suyori.android.ui.theme.SuyoriRadii
 import io.suyori.android.ui.theme.tabular
 import io.suyori.core.CanonicalMedia
 import io.suyori.core.WatchStatus
+import kotlinx.coroutines.delay
 
 /**
  * Adaptive library entry editor:
@@ -87,7 +92,7 @@ fun LibraryEditorSheet(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(SuyoriPalette.ModalBackdrop)
-                    .clickable(onClick = onDismiss),
+                    .pointerInput(Unit) { detectTapGestures { onDismiss() } },
             ) {
                 Box(
                     modifier = Modifier
@@ -96,7 +101,7 @@ fun LibraryEditorSheet(
                         .fillMaxHeight()
                         .background(SuyoriPalette.SurfaceElevated)
                         .border(1.dp, SuyoriPalette.BorderSubtle)
-                        .clickable(enabled = false) {},
+                        .pointerInput(Unit) { detectTapGestures {} },
                 ) {
                     LibraryEditorContent(media = media, onSave = onSave, onRemove = onRemove, onDismiss = onDismiss)
                 }
@@ -137,6 +142,14 @@ private fun LibraryEditorContent(
     var isPrivate by remember(media) { mutableStateOf(existing?.isPrivate ?: false) }
     var confirmRemove by remember { mutableStateOf(false) }
     val total = media.metadata?.totalEpisodes
+    val formFactor = LocalSuyoriFormFactor.current
+    val initialFocus = remember { FocusRequester() }
+    LaunchedEffect(formFactor.isTv) {
+        if (formFactor.isTv) {
+            delay(50)
+            runCatching { initialFocus.requestFocus() }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -161,6 +174,7 @@ private fun LibraryEditorContent(
                 icon = Icons.Outlined.Close,
                 contentDescription = "Close",
                 onClick = onDismiss,
+                modifier = Modifier.focusRequester(initialFocus),
             )
         }
 

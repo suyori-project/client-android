@@ -242,15 +242,15 @@ class LoginAndPlaybackFlowTest {
             onAdvance = { _, nextRef, _ -> advanced.add(nextRef) },
         )
 
-        handler()
+        assertTrue(!handler())
         assertTrue(advanced.isEmpty())
 
         autoNextEnabled = true
-        handler()
+        assertTrue(handler())
         assertEquals(listOf(episodes[1].episodeRef), advanced)
 
         autoNextEnabled = false
-        handler()
+        assertTrue(!handler())
         assertEquals(1, advanced.size)
     }
 
@@ -269,7 +269,7 @@ class LoginAndPlaybackFlowTest {
         val toasts = CopyOnWriteArrayList<String>()
         val recordedSeeks = mutableListOf<Double>()
         val recordedFailovers = mutableListOf<(PlaybackFailureReason) -> Boolean>()
-        val recordedEndeds = mutableListOf<(() -> Unit)?>()
+        val recordedEndeds = mutableListOf<(() -> Boolean)?>()
         val createdEngines = mutableListOf<PlayerEngine>()
 
         val controller = PlaybackController(
