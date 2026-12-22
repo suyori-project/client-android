@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -30,6 +28,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.suyori.android.ui.theme.BadgeStyle
@@ -50,27 +51,29 @@ fun PrimaryActionPill(
     icon: ImageVector? = null,
     enabled: Boolean = true,
 ) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(SuyoriRadii.Full),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = SuyoriPalette.PrimaryBg,
-            contentColor = SuyoriPalette.PrimaryFg,
-            disabledContainerColor = SuyoriPalette.SurfaceInteractive,
-            disabledContentColor = SuyoriPalette.TextDisabled,
-        ),
-        contentPadding = PaddingValues(horizontal = 22.dp, vertical = 0.dp),
+    Row(
         modifier = modifier
             .height(46.dp)
             .suyoriFocusable(
-                shape = RoundedCornerShape(SuyoriRadii.Full),
+                shape = CircleShape,
                 scaleOnFocus = 1.04f,
                 drawOutward = true,
-            ),
+            )
+            .clip(CircleShape)
+            .background(if (enabled) SuyoriPalette.PrimaryBg else SuyoriPalette.SurfaceInteractive)
+            .semantics { role = Role.Button }
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 22.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
     ) {
         if (icon != null) {
-            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (enabled) SuyoriPalette.PrimaryFg else SuyoriPalette.TextDisabled,
+                modifier = Modifier.size(20.dp),
+            )
             Spacer(Modifier.width(8.dp))
         }
         Text(

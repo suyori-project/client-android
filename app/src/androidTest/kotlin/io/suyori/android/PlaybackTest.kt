@@ -5,15 +5,12 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Handler
 import android.os.Looper
-import android.os.Message
-import android.os.MessageQueue
-import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.PixelCopy
 import android.view.SurfaceView
-import androidx.activity.compose.setContent
 import android.view.View
 import android.view.ViewGroup
+import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,37 +39,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.suyori.android.session.ProfileSync
 import io.suyori.android.ui.auth.LoginScreen
-import io.suyori.android.ui.components.PrimaryActionPill
-import io.suyori.android.ui.components.SuyoriBrandMark
 import io.suyori.android.ui.navigation.AppCoordinator
-import io.suyori.android.ui.theme.SuyoriPalette
-import io.suyori.android.ui.theme.SuyoriRadii
 import io.suyori.android.ui.theme.SuyoriTheme
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Text
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import io.suyori.core.Profile
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
@@ -85,121 +53,22 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
 class PlaybackTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
     private lateinit var server: PlaybackServer
-    @Volatile private var stage = "init"
 
     @Before fun start() {
         clearSavedServer()
         server = PlaybackServer()
     }
+
     @After fun stop() {
         clearSavedServer()
         server.close()
     }
-
-    private fun runWithWatchdog(name: String, timeoutSeconds: Long = 20, block: () -> Unit) {
-        val testThread = Thread.currentThread()
-        val done = AtomicBoolean(false)
-        val diag = AtomicReference<String?>(null)
-        val watchdog = Thread {
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds)
-            while (!done.get() && System.nanoTime() < deadline) {
-                try { Thread.sleep(250) } catch (_: InterruptedException) { return@Thread }
-            }
-            if (!done.get()) {
-                val suFrames = testThread.stackTrace
-                    .filter { it.className.startsWith("io.suyori.") }
-                    .take(6)
-                    .joinToString(" <- ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
-                val uiFrames = testThread.stackTrace
-                    .filter { it.className.startsWith("androidx.compose.ui.test.") }
-                    .take(10)
-                    .joinToString(" <- ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
-                val idlingInfo = inspectIdling()
-                val queueInfo = inspectMainQueue()
-                val calls = server.requests.map { it.substringAfterLast('/') }.groupingBy { it }.eachCount()
-                diag.set("$name hung >${timeoutSeconds}s at stage=$stage calls=$calls | suyori=[$suFrames] | test=[$uiFrames] | idling=[$idlingInfo] | queue=[$queueInfo]")
-                testThread.interrupt()
-            }
-        }.apply { isDaemon = true; start() }
-        try {
-            block()
-        } catch (t: Throwable) {
-            diag.get()?.let { throw AssertionError(it, t) }
-            throw t
-        } finally {
-            done.set(true)
-            watchdog.interrupt()
-        }
-        diag.get()?.let { throw AssertionError(it) }
-    }
-
-    private fun inspectIdling(): String = runCatching {
-        val regCls = Class.forName("androidx.test.espresso.IdlingRegistry")
-        val reg = regCls.getMethod("getInstance").invoke(null)
-        val resources = regCls.getMethod("getResources").invoke(reg) as Collection<*>
-        resources.joinToString("; ") { r ->
-            if (r == null) return@joinToString "null"
-            val name = runCatching { r.javaClass.getMethod("getName").invoke(r)?.toString() }.getOrDefault(r.javaClass.simpleName)
-            val extra = runCatching {
-                val registry = r.javaClass.getDeclaredField("registry").apply { isAccessible = true }.get(r)
-                val busySet = registry.javaClass.getDeclaredField("busyResources").apply { isAccessible = true }.get(registry) as Collection<*>
-                busySet.joinToString(",") { res ->
-                    if (res == null) return@joinToString "null"
-                    val fields = res.javaClass.declaredFields.filter {
-                        it.name.startsWith("had") || it.name == "mainRecomposer" || it.name == "clock"
-                    }.map { f ->
-                        f.isAccessible = true
-                        val v = f.get(res)
-                        val desc = when (f.name) {
-                            "mainRecomposer" -> "hasWork=" + runCatching { v?.javaClass?.getMethod("getHasPendingWork")?.invoke(v) }.getOrNull()
-                            "clock" -> "awaiters=" + runCatching { v?.javaClass?.getMethod("getHasAwaiters")?.invoke(v) }.getOrNull()
-                            else -> v.toString()
-                        }
-                        "${f.name}=$desc"
-                    }.joinToString(",")
-                    "${res.javaClass.simpleName}($fields)"
-                }
-            }.getOrElse { "err:${it.javaClass.simpleName}:${it.message}" }
-            "$name:[$extra]"
-        }
-    }.getOrElse { "err:${it.javaClass.simpleName}:${it.message}" }
-
-    private fun inspectMainQueue(): String = runCatching {
-        val q = Looper.getMainLooper().queue
-        val fMsg = MessageQueue::class.java.getDeclaredField("mMessages").apply { isAccessible = true }
-        val fNext = Message::class.java.getDeclaredField("next").apply { isAccessible = true }
-        val fWhen = Message::class.java.getDeclaredField("when").apply { isAccessible = true }
-        val now = SystemClock.uptimeMillis()
-        val parts = mutableListOf<String>()
-        var m = fMsg.get(q) as? Message
-        var count = 0
-        while (m != null && count < 4) {
-            val dt = (fWhen.getLong(m) - now)
-            val tgt = m.target?.javaClass?.name?.substringAfterLast('.') ?: "BARRIER"
-            val cb = m.callback
-            val cbInfo = if (cb != null) {
-                val fields = runCatching {
-                    cb.javaClass.declaredFields.mapNotNull { f ->
-                        f.isAccessible = true
-                        f.get(cb)?.toString()?.take(100)
-                    }.joinToString(",")
-                }.getOrDefault("")
-                "${cb.javaClass.name.substringAfterLast('.')}[$fields]"
-            } else "what=${m.what}"
-            parts += "$tgt/$cbInfo@${dt}ms"
-            m = fNext.get(m) as? Message
-            count++
-        }
-        parts.joinToString(" | ")
-    }.getOrElse { "err:${it.javaClass.simpleName}" }
 
     private fun clearSavedServer() {
         InstrumentationRegistry.getInstrumentation().targetContext
@@ -216,190 +85,20 @@ class PlaybackTest {
     }
 
     private fun signIn(tv: Boolean = false) {
-        stage = "signIn:input"
         ui.onNode(hasSetTextAction()).performTextInput(server.url)
-        stage = "signIn:continue"
         tap("Continue")
         if (!tv) {
-            stage = "signIn:use-code"
             tap("Use a code instead")
         }
         // Device code panel polls automatically.
-        stage = "signIn:wait-home"
         await("home screen", timeout = 25_000) {
             ui.onAllNodesWithText("Signal test").fetchSemanticsNodes().isNotEmpty()
         }
     }
 
     @Test
-    fun bisect6_boxCenter_styledField() = runWithWatchdog("bisect6", 8) {
-        ui.runOnUiThread {
-            ui.activity.setContent {
-                SuyoriTheme(isTv = false) {
-                    var v by remember { mutableStateOf("") }
-                    Box(
-                        Modifier.fillMaxSize().background(Brush.radialGradient(listOf(SuyoriPalette.ArtworkFallback, SuyoriPalette.CanvasBase), radius = 900f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(
-                            Modifier.widthIn(max = 420.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp, 32.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(20.dp),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                SuyoriBrandMark(size = 36.dp)
-                                Text("Suyori", style = MaterialTheme.typography.headlineSmall, color = SuyoriPalette.TextPrimary)
-                            }
-                            OutlinedTextField(
-                                value = v, onValueChange = { v = it }, singleLine = true,
-                                label = { Text("Server address") }, placeholder = { Text("https://media.example.org") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                                keyboardActions = KeyboardActions(onGo = {}),
-                                shape = RoundedCornerShape(SuyoriRadii.Lg),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = SuyoriPalette.SurfaceOverlay,
-                                    unfocusedContainerColor = SuyoriPalette.SurfaceOverlay,
-                                    focusedBorderColor = SuyoriPalette.TextPrimary,
-                                    unfocusedBorderColor = SuyoriPalette.BorderDefault,
-                                    focusedTextColor = SuyoriPalette.TextPrimary,
-                                    unfocusedTextColor = SuyoriPalette.TextPrimary,
-                                ),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            OutlinedButton(enabled = v.isNotBlank(), onClick = {}) { Text("Continue") }
-                        }
-                    }
-                }
-            }
-        }
-        stage = "b6:input"; ui.onNode(hasSetTextAction()).performTextInput(server.url)
-        stage = "b6:tap"; tap("Continue")
-    }
-
-    @Test
-    fun bisect7_boxCenter_primaryPill() = runWithWatchdog("bisect7", 8) {
-        ui.runOnUiThread {
-            ui.activity.setContent {
-                SuyoriTheme(isTv = false) {
-                    var v by remember { mutableStateOf("") }
-                    Box(
-                        Modifier.fillMaxSize().background(Brush.radialGradient(listOf(SuyoriPalette.ArtworkFallback, SuyoriPalette.CanvasBase), radius = 900f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(
-                            Modifier.widthIn(max = 420.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp, 32.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(20.dp),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                SuyoriBrandMark(size = 36.dp)
-                                Text("Suyori", style = MaterialTheme.typography.headlineSmall, color = SuyoriPalette.TextPrimary)
-                            }
-                            OutlinedTextField(value = v, onValueChange = { v = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                            PrimaryActionPill(label = "Continue", enabled = v.isNotBlank(), onClick = {}, modifier = Modifier.fillMaxWidth())
-                        }
-                    }
-                }
-            }
-        }
-        stage = "b7:input"; ui.onNode(hasSetTextAction()).performTextInput(server.url)
-        stage = "b7:tap"; tap("Continue")
-    }
-
-    @Test
-    fun bisect8_styledField_primaryPill() = runWithWatchdog("bisect8", 8) {
-        ui.runOnUiThread {
-            ui.activity.setContent {
-                SuyoriTheme(isTv = false) {
-                    var v by remember { mutableStateOf("") }
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
-                        OutlinedTextField(
-                            value = v, onValueChange = { v = it }, singleLine = true,
-                            label = { Text("Server address") }, placeholder = { Text("https://media.example.org") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                            keyboardActions = KeyboardActions(onGo = {}),
-                            shape = RoundedCornerShape(SuyoriRadii.Lg),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = SuyoriPalette.SurfaceOverlay,
-                                unfocusedContainerColor = SuyoriPalette.SurfaceOverlay,
-                                focusedBorderColor = SuyoriPalette.TextPrimary,
-                                unfocusedBorderColor = SuyoriPalette.BorderDefault,
-                                focusedTextColor = SuyoriPalette.TextPrimary,
-                                unfocusedTextColor = SuyoriPalette.TextPrimary,
-                            ),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        PrimaryActionPill(label = "Continue", enabled = v.isNotBlank(), onClick = {}, modifier = Modifier.fillMaxWidth())
-                    }
-                }
-            }
-        }
-        stage = "b8:input"; ui.onNode(hasSetTextAction()).performTextInput(server.url)
-        stage = "b8:tap"; tap("Continue")
-    }
-
-    @Test
-    fun bisect9_allThree_combined() = runWithWatchdog("bisect9", 8) {
-        ui.runOnUiThread {
-            ui.activity.setContent {
-                SuyoriTheme(isTv = false) {
-                    var v by remember { mutableStateOf("") }
-                    Box(
-                        Modifier.fillMaxSize().background(Brush.radialGradient(listOf(SuyoriPalette.ArtworkFallback, SuyoriPalette.CanvasBase), radius = 900f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(
-                            Modifier.widthIn(max = 420.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp, 32.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(20.dp),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                SuyoriBrandMark(size = 36.dp)
-                                Text("Suyori", style = MaterialTheme.typography.headlineSmall, color = SuyoriPalette.TextPrimary)
-                            }
-                            OutlinedTextField(
-                                value = v, onValueChange = { v = it }, singleLine = true,
-                                label = { Text("Server address") }, placeholder = { Text("https://media.example.org") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                                keyboardActions = KeyboardActions(onGo = {}),
-                                shape = RoundedCornerShape(SuyoriRadii.Lg),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = SuyoriPalette.SurfaceOverlay,
-                                    unfocusedContainerColor = SuyoriPalette.SurfaceOverlay,
-                                    focusedBorderColor = SuyoriPalette.TextPrimary,
-                                    unfocusedBorderColor = SuyoriPalette.BorderDefault,
-                                    focusedTextColor = SuyoriPalette.TextPrimary,
-                                    unfocusedTextColor = SuyoriPalette.TextPrimary,
-                                ),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            PrimaryActionPill(label = "Continue", enabled = v.isNotBlank(), onClick = {}, modifier = Modifier.fillMaxWidth())
-                        }
-                    }
-                }
-            }
-        }
-        stage = "b9:input"; ui.onNode(hasSetTextAction()).performTextInput(server.url)
-        stage = "b9:tap"; tap("Continue")
-    }
-
-    @Test
-    fun bisect10_loginScreen_direct() = runWithWatchdog("bisect10", 8) {
-        ui.runOnUiThread {
-            ui.activity.setContent {
-                SuyoriTheme(isTv = false) {
-                    LoginScreen(tv = false, callback = null, consumeCallback = {}, onSignIn = { _, _, _ -> })
-                }
-            }
-        }
-        stage = "b10:input"; ui.onNode(hasSetTextAction()).performTextInput(server.url)
-        stage = "b10:tap"; tap("Continue")
-    }
-
-    @Test
-    fun tvDeviceCodeAndDpadOpenTitleDetailsThenPlayer() = runWithWatchdog("tvDeviceCode") {
+    fun tvDeviceCodeAndDpadOpenTitleDetailsThenPlayer() {
         clearSavedServer()
-        stage = "tv:setContent"
         ui.runOnUiThread {
             ui.activity.setContent {
                 SuyoriTheme(isTv = true) {
@@ -436,11 +135,9 @@ class PlaybackTest {
         signIn(tv = true)
         val keys = InstrumentationRegistry.getInstrumentation()
         // Clicking Details or opening Title Details calls ONLY GetMedia (never auto-plays).
-        stage = "tv:tap-details"
         tap("Details")
         await("TV title details") { server.requests.any { it.endsWith("/GetMedia") } }
         assertTrue(server.requests.none { it.endsWith("/ResolvePlayback") })
-        stage = "tv:focus-play"
         await("TV Play CTA") { ui.onAllNodesWithText("Play Episode 1").fetchSemanticsNodes().isNotEmpty() }
         keys.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
         ui.onNodeWithText("Play Episode 1").requestFocus()
@@ -448,10 +145,8 @@ class PlaybackTest {
             ui.onAllNodes(hasText("Play Episode 1") and isFocused()).fetchSemanticsNodes().isNotEmpty()
         }
         ui.onNodeWithText("Play Episode 1").assertIsDisplayed().assertIsFocused()
-        stage = "tv:dpad-play"
         keys.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
         await("TV video") { playingWith("Visible subtitle") }
-        stage = "tv:together"
         ensureHudVisible()
         tapDesc("Player settings")
         tap("Watch Together")
@@ -466,21 +161,15 @@ class PlaybackTest {
     }
 
     @Test
-    fun allLibraryStatusesAreReachableAndProgressIsNotStoredInNotes() = runWithWatchdog("libraryStatuses") {
+    fun allLibraryStatusesAreReachableAndProgressIsNotStoredInNotes() {
         signIn()
-        stage = "lib:details"
         tapDetails()
-        stage = "lib:add"
         tap("Add to library")
         for (label in listOf("Watching", "Paused", "Completed", "Plan to Watch", "Dropped", "Rewatching")) {
-            stage = "lib:status:$label"
             tap(label)
         }
-        stage = "lib:inc-progress"
         tapDesc("Increase progress")
-        stage = "lib:save"
         tap("Save")
-        stage = "lib:sync"
         await("library sync") { server.library.size == 1 }
         val body = server.library.single()
         assertEquals("WATCH_STATUS_REWATCHING", body["status"]?.jsonPrimitive?.content)
@@ -490,20 +179,14 @@ class PlaybackTest {
     }
 
     @Test
-    fun rendersVideoAndBothCaptionSourcesReportsSeekAndTearsDown() = runWithWatchdog("rendersVideo") {
+    fun rendersVideoAndBothCaptionSourcesReportsSeekAndTearsDown() {
         signIn()
-        stage = "vid:details"
         tapDetails()
-        stage = "vid:play"
         tap("Play Episode 1")
-        stage = "vid:wait-subtitle"
         await("decoder and signed subtitle") { playingWith("Visible subtitle") }
-        stage = "vid:frames"
         assertFramesAdvance()
-        stage = "vid:captions"
         assertCaptionsDrawn()
 
-        stage = "vid:pause-seek"
         ensureHudVisible()
         tapDesc("Pause")
         val paused = position()
@@ -521,7 +204,6 @@ class PlaybackTest {
             }
         }
 
-        stage = "vid:rpc-caption"
         ensureHudVisible()
         tapDesc("Subtitles")
         tap("RPC caption")
@@ -529,7 +211,6 @@ class PlaybackTest {
         tapDesc("Play")
         await("ASS cue fetched via Connect") { playingWith("Cue from RPC") }
         assertCaptionsDrawn()
-        stage = "vid:together"
         ensureHudVisible()
         tapDesc("Player settings")
         tap("Watch Together")
@@ -539,7 +220,6 @@ class PlaybackTest {
         await("manual room sync") { server.roomUpdates.get() >= 2 }
         tapDesc("Close")
 
-        stage = "vid:outage-back"
         server.connected = false
         ensureHudVisible()
         tapDesc("Back")
@@ -547,7 +227,6 @@ class PlaybackTest {
         val last = server.progress.last()
         assertEquals("true", last["paused"]?.jsonPrimitive?.content)
         server.connected = true
-        stage = "vid:retry"
         await("durable retry of final sample", 35_000) { server.progress.count { it == last } >= 2 }
         assertEquals(1, server.stops.get())
         assertTrue(server.requestsToMedia.get() > 0)

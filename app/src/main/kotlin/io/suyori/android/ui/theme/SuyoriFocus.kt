@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import io.suyori.android.ui.components.isReduceMotionEnabled
 
 /**
  * Canonical focus treatment for Android TV and keyboard navigation.
@@ -36,17 +37,28 @@ fun Modifier.suyoriFocusable(
     onFocused: ((Boolean) -> Unit)? = null,
 ): Modifier = composed {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (focused) scaleOnFocus else 1f,
-        animationSpec = tween(SuyoriMotion.FastMs, easing = SuyoriMotion.EasingStandard),
-        label = "focusScale",
-    )
+    val reduceMotion = isReduceMotionEnabled()
+    val scale = if (reduceMotion) {
+        if (focused) scaleOnFocus else 1f
+    } else {
+        animateFloatAsState(
+            targetValue = if (focused) scaleOnFocus else 1f,
+            animationSpec = tween(SuyoriMotion.FastMs, easing = SuyoriMotion.EasingStandard),
+            label = "focusScale",
+        ).value
+    }
     this
-        .zIndex(if (focused) 2f else 0f)
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
+        .then(if (focused) Modifier.zIndex(2f) else Modifier)
+        .then(
+            if (scale != 1f) {
+                Modifier.graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+            } else {
+                Modifier
+            },
+        )
         .onFocusChanged {
             focused = it.isFocused
             onFocused?.invoke(focused)
@@ -109,17 +121,28 @@ fun Modifier.suyoriRingFocus(
     onFocused: ((Boolean) -> Unit)? = null,
 ): Modifier = composed {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (focused) scaleOnFocus else 1f,
-        animationSpec = tween(SuyoriMotion.FastMs, easing = SuyoriMotion.EasingStandard),
-        label = "ringFocusScale",
-    )
+    val reduceMotion = isReduceMotionEnabled()
+    val scale = if (reduceMotion) {
+        if (focused) scaleOnFocus else 1f
+    } else {
+        animateFloatAsState(
+            targetValue = if (focused) scaleOnFocus else 1f,
+            animationSpec = tween(SuyoriMotion.FastMs, easing = SuyoriMotion.EasingStandard),
+            label = "ringFocusScale",
+        ).value
+    }
     this
-        .zIndex(if (focused) 2f else 0f)
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
+        .then(if (focused) Modifier.zIndex(2f) else Modifier)
+        .then(
+            if (scale != 1f) {
+                Modifier.graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+            } else {
+                Modifier
+            },
+        )
         .onFocusChanged {
             focused = it.isFocused
             onFocused?.invoke(focused)
