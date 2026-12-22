@@ -50,17 +50,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.Timeout
 import org.junit.runner.RunWith
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
 class PlaybackTest {
-    @get:Rule val testTimeout: Timeout = Timeout.seconds(120)
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
     private lateinit var server: PlaybackServer
+    @Volatile private var stage = "init"
 
     @Before fun start() {
         clearSavedServer()
@@ -69,6 +70,35 @@ class PlaybackTest {
     @After fun stop() {
         clearSavedServer()
         server.close()
+    }
+
+    private fun runWithWatchdog(name: String, timeoutSeconds: Long = 75, block: () -> Unit) {
+        val testThread = Thread.currentThread()
+        val done = AtomicBoolean(false)
+        val diag = AtomicReference<String?>(null)
+        val watchdog = Thread {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds)
+            while (!done.get() && System.nanoTime() < deadline) {
+                try { Thread.sleep(250) } catch (_: InterruptedException) { return@Thread }
+            }
+            if (!done.get()) {
+                val testStack = testThread.stackTrace.take(10).joinToString(" <- ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
+                val mainStack = Looper.getMainLooper().thread.stackTrace.take(10).joinToString(" <- ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
+                val calls = server.requests.map { it.substringAfterLast('/') }.groupingBy { it }.eachCount()
+                diag.set("$name hung >${timeoutSeconds}s at stage=$stage calls=$calls | test=[$testStack] | main=[$mainStack]")
+                testThread.interrupt()
+            }
+        }.apply { isDaemon = true; start() }
+        try {
+            block()
+        } catch (t: Throwable) {
+            diag.get()?.let { throw AssertionError(it, t) }
+            throw t
+        } finally {
+            done.set(true)
+            watchdog.interrupt()
+        }
+        diag.get()?.let { throw AssertionError(it) }
     }
 
     private fun clearSavedServer() {
@@ -86,20 +116,25 @@ class PlaybackTest {
     }
 
     private fun signIn(tv: Boolean = false) {
+        stage = "signIn:input"
         ui.onNode(hasSetTextAction()).performTextInput(server.url)
+        stage = "signIn:continue"
         tap("Continue")
         if (!tv) {
+            stage = "signIn:use-code"
             tap("Use a code instead")
         }
-        // Device code panel polls automatically every 3s.
+        // Device code panel polls automatically.
+        stage = "signIn:wait-home"
         await("home screen", timeout = 25_000) {
             ui.onAllNodesWithText("Signal test").fetchSemanticsNodes().isNotEmpty()
         }
     }
 
     @Test
-    fun tvDeviceCodeAndDpadOpenTitleDetailsThenPlayer() {
+    fun tvDeviceCodeAndDpadOpenTitleDetailsThenPlayer() = runWithWatchdog("tvDeviceCode") {
         clearSavedServer()
+        stage = "tv:setContent"
         ui.runOnUiThread {
             ui.activity.setContent {
                 SuyoriTheme(isTv = true) {
@@ -136,9 +171,11 @@ class PlaybackTest {
         signIn(tv = true)
         val keys = InstrumentationRegistry.getInstrumentation()
         // Clicking Details or opening Title Details calls ONLY GetMedia (never auto-plays).
+        stage = "tv:tap-details"
         tap("Details")
         await("TV title details") { server.requests.any { it.endsWith("/GetMedia") } }
         assertTrue(server.requests.none { it.endsWith("/ResolvePlayback") })
+        stage = "tv:focus-play"
         await("TV Play CTA") { ui.onAllNodesWithText("Play Episode 1").fetchSemanticsNodes().isNotEmpty() }
         keys.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
         ui.onNodeWithText("Play Episode 1").requestFocus()
@@ -146,8 +183,10 @@ class PlaybackTest {
             ui.onAllNodes(hasText("Play Episode 1") and isFocused()).fetchSemanticsNodes().isNotEmpty()
         }
         ui.onNodeWithText("Play Episode 1").assertIsDisplayed().assertIsFocused()
+        stage = "tv:dpad-play"
         keys.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
         await("TV video") { playingWith("Visible subtitle") }
+        stage = "tv:together"
         ensureHudVisible()
         tapDesc("Player settings")
         tap("Watch Together")
@@ -162,15 +201,21 @@ class PlaybackTest {
     }
 
     @Test
-    fun allLibraryStatusesAreReachableAndProgressIsNotStoredInNotes() {
+    fun allLibraryStatusesAreReachableAndProgressIsNotStoredInNotes() = runWithWatchdog("libraryStatuses") {
         signIn()
+        stage = "lib:details"
         tapDetails()
+        stage = "lib:add"
         tap("Add to library")
         for (label in listOf("Watching", "Paused", "Completed", "Plan to Watch", "Dropped", "Rewatching")) {
+            stage = "lib:status:$label"
             tap(label)
         }
+        stage = "lib:inc-progress"
         tapDesc("Increase progress")
+        stage = "lib:save"
         tap("Save")
+        stage = "lib:sync"
         await("library sync") { server.library.size == 1 }
         val body = server.library.single()
         assertEquals("WATCH_STATUS_REWATCHING", body["status"]?.jsonPrimitive?.content)
@@ -180,14 +225,20 @@ class PlaybackTest {
     }
 
     @Test
-    fun rendersVideoAndBothCaptionSourcesReportsSeekAndTearsDown() {
+    fun rendersVideoAndBothCaptionSourcesReportsSeekAndTearsDown() = runWithWatchdog("rendersVideo") {
         signIn()
+        stage = "vid:details"
         tapDetails()
+        stage = "vid:play"
         tap("Play Episode 1")
+        stage = "vid:wait-subtitle"
         await("decoder and signed subtitle") { playingWith("Visible subtitle") }
+        stage = "vid:frames"
         assertFramesAdvance()
+        stage = "vid:captions"
         assertCaptionsDrawn()
 
+        stage = "vid:pause-seek"
         ensureHudVisible()
         tapDesc("Pause")
         val paused = position()
@@ -205,6 +256,7 @@ class PlaybackTest {
             }
         }
 
+        stage = "vid:rpc-caption"
         ensureHudVisible()
         tapDesc("Subtitles")
         tap("RPC caption")
@@ -212,6 +264,7 @@ class PlaybackTest {
         tapDesc("Play")
         await("ASS cue fetched via Connect") { playingWith("Cue from RPC") }
         assertCaptionsDrawn()
+        stage = "vid:together"
         ensureHudVisible()
         tapDesc("Player settings")
         tap("Watch Together")
@@ -221,6 +274,7 @@ class PlaybackTest {
         await("manual room sync") { server.roomUpdates.get() >= 2 }
         tapDesc("Close")
 
+        stage = "vid:outage-back"
         server.connected = false
         ensureHudVisible()
         tapDesc("Back")
@@ -228,6 +282,7 @@ class PlaybackTest {
         val last = server.progress.last()
         assertEquals("true", last["paused"]?.jsonPrimitive?.content)
         server.connected = true
+        stage = "vid:retry"
         await("durable retry of final sample", 35_000) { server.progress.count { it == last } >= 2 }
         assertEquals(1, server.stops.get())
         assertTrue(server.requestsToMedia.get() > 0)
