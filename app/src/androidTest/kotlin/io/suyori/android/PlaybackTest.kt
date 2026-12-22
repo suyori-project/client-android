@@ -232,41 +232,7 @@ class PlaybackTest {
     }
 
     @Test
-    fun bisect1_plainOrigin() = runWithWatchdog("bisect1", 8) {
-        ui.runOnUiThread {
-            ui.activity.setContent {
-                MaterialTheme {
-                    var v by remember { mutableStateOf("") }
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
-                        OutlinedTextField(value = v, onValueChange = { v = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedButton(enabled = v.isNotBlank(), onClick = {}) { Text("Continue") }
-                    }
-                }
-            }
-        }
-        stage = "b1:input"; ui.onNode(hasSetTextAction()).performTextInput(server.url)
-        stage = "b1:tap"; tap("Continue")
-    }
-
-    @Test
-    fun bisect2_suyoriTheme() = runWithWatchdog("bisect2", 8) {
-        ui.runOnUiThread {
-            ui.activity.setContent {
-                SuyoriTheme(isTv = false) {
-                    var v by remember { mutableStateOf("") }
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
-                        OutlinedTextField(value = v, onValueChange = { v = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedButton(enabled = v.isNotBlank(), onClick = {}) { Text("Continue") }
-                    }
-                }
-            }
-        }
-        stage = "b2:input"; ui.onNode(hasSetTextAction()).performTextInput(server.url)
-        stage = "b2:tap"; tap("Continue")
-    }
-
-    @Test
-    fun bisect3_boxCenterLayout() = runWithWatchdog("bisect3", 8) {
+    fun bisect6_boxCenter_styledField() = runWithWatchdog("bisect6", 8) {
         ui.runOnUiThread {
             ui.activity.setContent {
                 SuyoriTheme(isTv = false) {
@@ -281,21 +247,67 @@ class PlaybackTest {
                             verticalArrangement = Arrangement.spacedBy(20.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                SuyoriBrandMark(size = 36.dp); Text("Suyori")
+                                SuyoriBrandMark(size = 36.dp)
+                                Text("Suyori", style = MaterialTheme.typography.headlineSmall, color = SuyoriPalette.TextPrimary)
                             }
-                            OutlinedTextField(value = v, onValueChange = { v = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(
+                                value = v, onValueChange = { v = it }, singleLine = true,
+                                label = { Text("Server address") }, placeholder = { Text("https://media.example.org") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                                keyboardActions = KeyboardActions(onGo = {}),
+                                shape = RoundedCornerShape(SuyoriRadii.Lg),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = SuyoriPalette.SurfaceOverlay,
+                                    unfocusedContainerColor = SuyoriPalette.SurfaceOverlay,
+                                    focusedBorderColor = SuyoriPalette.TextPrimary,
+                                    unfocusedBorderColor = SuyoriPalette.BorderDefault,
+                                    focusedTextColor = SuyoriPalette.TextPrimary,
+                                    unfocusedTextColor = SuyoriPalette.TextPrimary,
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                             OutlinedButton(enabled = v.isNotBlank(), onClick = {}) { Text("Continue") }
                         }
                     }
                 }
             }
         }
-        stage = "b3:input"; ui.onNode(hasSetTextAction()).performTextInput(server.url)
-        stage = "b3:tap"; tap("Continue")
+        stage = "b6:input"; ui.onNode(hasSetTextAction()).performTextInput(server.url)
+        stage = "b6:tap"; tap("Continue")
     }
 
     @Test
-    fun bisect4_styledTextField() = runWithWatchdog("bisect4", 8) {
+    fun bisect7_boxCenter_primaryPill() = runWithWatchdog("bisect7", 8) {
+        ui.runOnUiThread {
+            ui.activity.setContent {
+                SuyoriTheme(isTv = false) {
+                    var v by remember { mutableStateOf("") }
+                    Box(
+                        Modifier.fillMaxSize().background(Brush.radialGradient(listOf(SuyoriPalette.ArtworkFallback, SuyoriPalette.CanvasBase), radius = 900f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            Modifier.widthIn(max = 420.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp, 32.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(20.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                SuyoriBrandMark(size = 36.dp)
+                                Text("Suyori", style = MaterialTheme.typography.headlineSmall, color = SuyoriPalette.TextPrimary)
+                            }
+                            OutlinedTextField(value = v, onValueChange = { v = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            PrimaryActionPill(label = "Continue", enabled = v.isNotBlank(), onClick = {}, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+            }
+        }
+        stage = "b7:input"; ui.onNode(hasSetTextAction()).performTextInput(server.url)
+        stage = "b7:tap"; tap("Continue")
+    }
+
+    @Test
+    fun bisect8_styledField_primaryPill() = runWithWatchdog("bisect8", 8) {
         ui.runOnUiThread {
             ui.activity.setContent {
                 SuyoriTheme(isTv = false) {
@@ -317,30 +329,71 @@ class PlaybackTest {
                             ),
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        OutlinedButton(enabled = v.isNotBlank(), onClick = {}) { Text("Continue") }
-                    }
-                }
-            }
-        }
-        stage = "b4:input"; ui.onNode(hasSetTextAction()).performTextInput(server.url)
-        stage = "b4:tap"; tap("Continue")
-    }
-
-    @Test
-    fun bisect5_primaryActionPill() = runWithWatchdog("bisect5", 8) {
-        ui.runOnUiThread {
-            ui.activity.setContent {
-                SuyoriTheme(isTv = false) {
-                    var v by remember { mutableStateOf("") }
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
-                        OutlinedTextField(value = v, onValueChange = { v = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         PrimaryActionPill(label = "Continue", enabled = v.isNotBlank(), onClick = {}, modifier = Modifier.fillMaxWidth())
                     }
                 }
             }
         }
-        stage = "b5:input"; ui.onNode(hasSetTextAction()).performTextInput(server.url)
-        stage = "b5:tap"; tap("Continue")
+        stage = "b8:input"; ui.onNode(hasSetTextAction()).performTextInput(server.url)
+        stage = "b8:tap"; tap("Continue")
+    }
+
+    @Test
+    fun bisect9_allThree_combined() = runWithWatchdog("bisect9", 8) {
+        ui.runOnUiThread {
+            ui.activity.setContent {
+                SuyoriTheme(isTv = false) {
+                    var v by remember { mutableStateOf("") }
+                    Box(
+                        Modifier.fillMaxSize().background(Brush.radialGradient(listOf(SuyoriPalette.ArtworkFallback, SuyoriPalette.CanvasBase), radius = 900f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            Modifier.widthIn(max = 420.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp, 32.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(20.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                SuyoriBrandMark(size = 36.dp)
+                                Text("Suyori", style = MaterialTheme.typography.headlineSmall, color = SuyoriPalette.TextPrimary)
+                            }
+                            OutlinedTextField(
+                                value = v, onValueChange = { v = it }, singleLine = true,
+                                label = { Text("Server address") }, placeholder = { Text("https://media.example.org") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                                keyboardActions = KeyboardActions(onGo = {}),
+                                shape = RoundedCornerShape(SuyoriRadii.Lg),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = SuyoriPalette.SurfaceOverlay,
+                                    unfocusedContainerColor = SuyoriPalette.SurfaceOverlay,
+                                    focusedBorderColor = SuyoriPalette.TextPrimary,
+                                    unfocusedBorderColor = SuyoriPalette.BorderDefault,
+                                    focusedTextColor = SuyoriPalette.TextPrimary,
+                                    unfocusedTextColor = SuyoriPalette.TextPrimary,
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            PrimaryActionPill(label = "Continue", enabled = v.isNotBlank(), onClick = {}, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+            }
+        }
+        stage = "b9:input"; ui.onNode(hasSetTextAction()).performTextInput(server.url)
+        stage = "b9:tap"; tap("Continue")
+    }
+
+    @Test
+    fun bisect10_loginScreen_direct() = runWithWatchdog("bisect10", 8) {
+        ui.runOnUiThread {
+            ui.activity.setContent {
+                SuyoriTheme(isTv = false) {
+                    LoginScreen(tv = false, callback = null, consumeCallback = {}, onSignIn = { _, _, _ -> })
+                }
+            }
+        }
+        stage = "b10:input"; ui.onNode(hasSetTextAction()).performTextInput(server.url)
+        stage = "b10:tap"; tap("Continue")
     }
 
     @Test
