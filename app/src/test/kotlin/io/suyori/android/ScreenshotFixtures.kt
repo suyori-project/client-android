@@ -159,6 +159,15 @@ internal object ScreenshotFixtures {
         media("solstice", "Solstice Signal", 2022, MediaDomain.MEDIA_DOMAIN_ANIME, 13, 3, 7.8f, WatchStatus.WATCH_STATUS_DROPPED),
     )
 
+    val watchingLibraryTitles: List<CanonicalMedia> = listOf(
+        sampleTitles[0],
+        sampleTitles[1],
+        media("starlight", "Starlight Ferry", 2025, MediaDomain.MEDIA_DOMAIN_ANIME, 12, 5, 8.7f, WatchStatus.WATCH_STATUS_WATCHING),
+        media("driftwood", "Driftwood Harbor", 2024, MediaDomain.MEDIA_DOMAIN_SHOW, 8, 3, 8.3f, WatchStatus.WATCH_STATUS_WATCHING),
+        media("emberline", "Emberline Express", 2025, MediaDomain.MEDIA_DOMAIN_ANIME, 24, 9, 8.9f, WatchStatus.WATCH_STATUS_WATCHING),
+        media("northwind", "Northwind Observatory", 2025, MediaDomain.MEDIA_DOMAIN_ANIME, 13, 7, 8.5f, WatchStatus.WATCH_STATUS_WATCHING),
+    )
+
     val homeShelves: List<RenderedShelf> = listOf(
         RenderedShelf("continue_watching", "Continue Watching", "home", items = sampleTitles.take(4)),
         RenderedShelf("trending_now", "Trending Now", "home", items = sampleTitles),

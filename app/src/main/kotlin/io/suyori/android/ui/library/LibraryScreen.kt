@@ -20,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.WarningAmber
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -42,6 +41,7 @@ import io.suyori.android.ui.components.ErrorRetryState
 import io.suyori.android.ui.components.FilterPillRow
 import io.suyori.android.ui.components.FrostedIconButton
 import io.suyori.android.ui.components.PosterCard
+import io.suyori.android.ui.components.SuyoriSpinner
 import io.suyori.android.ui.theme.LocalSuyoriFormFactor
 import io.suyori.android.ui.theme.SuyoriBadges
 import io.suyori.android.ui.theme.SuyoriFormFactor
@@ -322,13 +322,7 @@ internal fun LibraryScreenContent(
             }
 
             if (syncing) {
-                CircularProgressIndicator(
-                    progress = { 0.72f },
-                    modifier = Modifier.size(22.dp),
-                    strokeWidth = 2.dp,
-                    color = SuyoriPalette.Accent,
-                    trackColor = SuyoriPalette.BorderDefault,
-                )
+                SuyoriSpinner(size = 22.dp)
             } else {
                 FrostedIconButton(
                     icon = Icons.Outlined.Sync,

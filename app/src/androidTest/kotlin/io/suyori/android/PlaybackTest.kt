@@ -1,5 +1,6 @@
 package io.suyori.android
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Handler
@@ -15,18 +16,24 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.requestFocus
 import androidx.media3.ui.PlayerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -54,7 +61,24 @@ class PlaybackTest {
     private lateinit var server: PlaybackServer
 
     @Before fun start() { server = PlaybackServer() }
-    @After fun stop() { server.close() }
+    @After fun stop() {
+        clearSavedServer()
+        server.close()
+    }
+
+    private fun clearSavedServer() {
+        InstrumentationRegistry.getInstrumentation().targetContext
+            .getSharedPreferences("suyori_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+    }
+
+    private fun ensureHudVisible() {
+        if (ui.onAllNodesWithContentDescription("Player settings").fetchSemanticsNodes().isEmpty()) {
+            ui.onRoot().performTouchInput { click(center) }
+        }
+    }
 
     private fun signIn(tv: Boolean = false) {
         ui.onNode(hasSetTextAction()).performTextInput(server.url)
@@ -70,6 +94,7 @@ class PlaybackTest {
 
     @Test
     fun tvDeviceCodeAndDpadOpenTitleDetailsThenPlayer() {
+        clearSavedServer()
         ui.runOnUiThread {
             ui.activity.setContent {
                 SuyoriTheme(isTv = true) {
@@ -109,14 +134,23 @@ class PlaybackTest {
         tap("Details")
         await("TV title details") { server.requests.any { it.endsWith("/GetMedia") } }
         assertTrue(server.requests.none { it.endsWith("/ResolvePlayback") })
+        await("TV Play CTA") { ui.onAllNodesWithText("Play Episode 1").fetchSemanticsNodes().isNotEmpty() }
+        keys.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+        ui.onNodeWithText("Play Episode 1").requestFocus()
+        await("TV Play CTA focused") {
+            ui.onAllNodes(hasText("Play Episode 1") and isFocused()).fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithText("Play Episode 1").assertIsDisplayed().assertIsFocused()
         keys.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
         await("TV video") { playingWith("Visible subtitle") }
+        ensureHudVisible()
         tapDesc("Player settings")
         tap("Watch Together")
         ui.onNode(hasSetTextAction()).performTextInput("room")
         tap("Join room")
         await("host timeline") { position() in 15_900..16_100 }
         tapDesc("Close")
+        ensureHudVisible()
         tapDesc("Back")
         await("guest cleanup") { server.stops.get() == 1 && server.leaves.get() == 1 }
         assertEquals(0, server.roomUpdates.get())
@@ -149,6 +183,7 @@ class PlaybackTest {
         assertFramesAdvance()
         assertCaptionsDrawn()
 
+        ensureHudVisible()
         tapDesc("Pause")
         val paused = position()
         tapDesc("Forward 10 seconds")
@@ -165,11 +200,14 @@ class PlaybackTest {
             }
         }
 
+        ensureHudVisible()
         tapDesc("Subtitles")
         tap("RPC caption")
+        ensureHudVisible()
         tapDesc("Play")
         await("ASS cue fetched via Connect") { playingWith("Cue from RPC") }
         assertCaptionsDrawn()
+        ensureHudVisible()
         tapDesc("Player settings")
         tap("Watch Together")
         tap("Create room")
@@ -179,6 +217,7 @@ class PlaybackTest {
         tapDesc("Close")
 
         server.connected = false
+        ensureHudVisible()
         tapDesc("Back")
         await("session release and room leave during outage") { server.stops.get() == 1 && server.leaves.get() == 1 }
         val last = server.progress.last()
@@ -220,6 +259,7 @@ class PlaybackTest {
     private fun tapDesc(description: String) {
         await("control desc $description") { ui.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty() }
         val control = ui.onAllNodes(hasContentDescription(description))[0]
+        if (hasAnyAncestor(hasScrollAction()).matches(control.fetchSemanticsNode())) control.performScrollTo()
         control.performClick()
     }
 

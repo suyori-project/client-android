@@ -10,6 +10,7 @@ import io.suyori.android.session.Target
 import io.suyori.core.CacheProgress
 import io.suyori.core.CacheState
 import io.suyori.core.CanonicalMedia
+import io.suyori.core.ClientCapabilities
 import io.suyori.core.EpisodeMetadata
 import io.suyori.core.EpisodeRef
 import io.suyori.core.ListPlaybackOptionsRequest
@@ -17,6 +18,7 @@ import io.suyori.core.PlaybackFailureReason
 import io.suyori.core.RankedStreamOption
 import io.suyori.core.ReportPlaybackFailureRequest
 import io.suyori.core.ResolvePlaybackRequest
+import io.suyori.core.ResolvePlaybackResponse
 import io.suyori.core.StopPlaybackSessionRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +53,32 @@ internal data class AcquireUiState(
     val sessionId: String? = null,
 )
 
+internal fun nextEpisodeRef(episode: EpisodeRef?, episodes: List<EpisodeMetadata>): EpisodeRef? {
+    val epId = episode?.canonicalEpisodeId ?: return null
+    val idx = episodes.indexOfFirst { it.episodeRef?.canonicalEpisodeId == epId }
+    return if (idx >= 0) episodes.getOrNull(idx + 1)?.episodeRef else null
+}
+
+internal fun liveAutoNextHandler(
+    isAutoNextEnabled: () -> Boolean,
+    media: CanonicalMedia,
+    episode: EpisodeRef?,
+    episodes: List<EpisodeMetadata>,
+    onAdvance: (CanonicalMedia, EpisodeRef, List<EpisodeMetadata>) -> Unit,
+): () -> Unit = {
+    if (isAutoNextEnabled()) {
+        nextEpisodeRef(episode, episodes)?.let { nextRef -> onAdvance(media, nextRef, episodes) }
+    }
+}
+
+internal typealias EngineFactory = (
+    target: Target,
+    resolved: ResolvePlaybackResponse,
+    initialSeekSeconds: Double,
+    onFailover: (PlaybackFailureReason) -> Boolean,
+    onEnded: (() -> Unit)?,
+) -> PlayerEngine
+
 /** Coordinates playback resolution, guarded Cache & Play polling, and transparent stream failover. */
 internal class PlaybackController(
     private val context: Context,
@@ -65,6 +93,19 @@ internal class PlaybackController(
     private val setAcquireState: (AcquireUiState) -> Unit,
     private val onToast: (String) -> Unit,
     private val onReleasePlayer: (String?) -> Unit,
+    private val capabilitiesProvider: () -> ClientCapabilities = { deviceCapabilities(tv) },
+    private val engineFactory: EngineFactory = { target, resolved, seek, failover, ended ->
+        PlayerEngine(
+            context = context,
+            profile = profile,
+            target = target,
+            resolved = resolved,
+            initialSeekSeconds = seek,
+            onFailover = failover,
+            onEnded = ended,
+            onFinish = onReleasePlayer,
+        )
+    },
 ) {
     private var acquireJob: Job? = null
 
@@ -102,7 +143,7 @@ internal class PlaybackController(
                             profileId = profile.profileId,
                             canonicalMediaId = mediaId,
                             canonicalEpisodeId = episode?.canonicalEpisodeId,
-                            client = deviceCapabilities(tv),
+                            client = capabilitiesProvider(),
                             bypassDiscoveryCache = bypassCache,
                         ),
                     ).options
@@ -144,7 +185,7 @@ internal class PlaybackController(
                             profileId = profile.profileId,
                             canonicalMediaId = mediaId,
                             canonicalEpisodeId = episodeId,
-                            client = deviceCapabilities(tv),
+                            client = capabilitiesProvider(),
                             preferredOptionId = preferredOptionId,
                             excludeOptionIds = excludedIds.toList(),
                             acquireUncached = acquireUncached,
@@ -162,20 +203,16 @@ internal class PlaybackController(
                     if (result.selectedOptionId.isNotBlank() && result.selectedOptionId !in excludedIds) {
                         excludedIds.add(result.selectedOptionId)
                     }
-                    getActivePlayer()?.engine?.release()
-                    setStreamPicker(null)
-
-                    val engine = PlayerEngine(
-                        context = context,
-                        profile = profile,
+                    activateSession(
                         target = target,
+                        media = media,
+                        episode = episode,
+                        episodes = episodes,
                         resolved = result,
                         initialSeekSeconds = initialSeekSeconds,
-                        onFailover = { reason -> handleFailover(target, media, episode, episodes, reason) },
-                        onEnded = onNaturalEnd,
-                        onFinish = onReleasePlayer,
+                        excludedIds = excludedIds,
+                        onNaturalEnd = onNaturalEnd,
                     )
-                    setActivePlayer(ActivePlayerState(engine, media, episode, episodes, excludedIds))
                     reservedSessionId = null
                 } catch (_: LinkageError) {
                     onToast("Missing a compatible native library")
@@ -188,12 +225,35 @@ internal class PlaybackController(
         }
     }
 
+    private suspend fun activateSession(
+        target: Target,
+        media: CanonicalMedia,
+        episode: EpisodeRef?,
+        episodes: List<EpisodeMetadata>,
+        resolved: ResolvePlaybackResponse,
+        initialSeekSeconds: Double,
+        excludedIds: MutableList<String>,
+        onNaturalEnd: (() -> Unit)?,
+    ) = withContext(Dispatchers.Main.immediate) {
+        getActivePlayer()?.engine?.release()
+        setStreamPicker(null)
+        val engine = engineFactory(
+            target,
+            resolved,
+            initialSeekSeconds,
+            { reason -> handleFailover(target, media, episode, episodes, reason, onNaturalEnd) },
+            onNaturalEnd,
+        )
+        setActivePlayer(ActivePlayerState(engine, media, episode, episodes, excludedIds))
+    }
+
     private fun handleFailover(
         target: Target,
         media: CanonicalMedia,
         episode: EpisodeRef?,
         episodes: List<EpisodeMetadata>,
         reason: PlaybackFailureReason,
+        onNaturalEnd: (() -> Unit)?,
     ): Boolean {
         val current = getActivePlayer() ?: return false
         val failedSession = current.engine.resolved.primaryStream?.sessionId ?: return false
@@ -216,16 +276,18 @@ internal class PlaybackController(
                 return@launch
             }
             val next = replacement ?: return@launch
-            if (next.selectedOptionId.isNotBlank()) current.excludedOptionIds.add(next.selectedOptionId)
-            current.engine.release()
-            setActivePlayer(
-                ActivePlayerState(
-                    engine = PlayerEngine(context, profile, target, next, resumeAt, onFinish = onReleasePlayer),
-                    media = media,
-                    episode = episode,
-                    episodes = episodes,
-                    excludedOptionIds = current.excludedOptionIds,
-                ),
+            if (next.selectedOptionId.isNotBlank() && next.selectedOptionId !in current.excludedOptionIds) {
+                current.excludedOptionIds.add(next.selectedOptionId)
+            }
+            activateSession(
+                target = target,
+                media = media,
+                episode = episode,
+                episodes = episodes,
+                resolved = next,
+                initialSeekSeconds = resumeAt,
+                excludedIds = current.excludedOptionIds,
+                onNaturalEnd = onNaturalEnd,
             )
             onToast("Switched stream")
         }
@@ -237,8 +299,13 @@ internal class PlaybackController(
         episode: EpisodeRef?,
         episodes: List<EpisodeMetadata>,
         option: RankedStreamOption,
+        initialSeekSeconds: Double = 0.0,
+        onNaturalEnd: (() -> Unit)? = null,
     ) {
         val mediaId = media.ref?.canonicalId ?: return
+        val episodeId = episode?.canonicalEpisodeId
+        val watched = episodeId != null && media.profileEntry?.watchedEpisodeIds?.contains(episodeId) == true
+        val target = Target(mediaId, episodeId, watched)
         cancelAcquire()
         setAcquireState(AcquireUiState(option.optionId, CacheProgress(CacheState.CACHE_STATE_QUEUED, 0, 2)))
         acquireJob = scope.launch {
@@ -250,8 +317,8 @@ internal class PlaybackController(
                             ResolvePlaybackRequest(
                                 profileId = profile.profileId,
                                 canonicalMediaId = mediaId,
-                                canonicalEpisodeId = episode?.canonicalEpisodeId,
-                                client = deviceCapabilities(tv),
+                                canonicalEpisodeId = episodeId,
+                                client = capabilitiesProvider(),
                                 preferredOptionId = option.optionId,
                                 acquireUncached = true,
                                 acquisitionSessionId = sessionId,
@@ -270,17 +337,19 @@ internal class PlaybackController(
                 when {
                     !resp.primaryStream?.sessionId.isNullOrBlank() -> {
                         setAcquireState(AcquireUiState())
-                        setStreamPicker(null)
-                        setActivePlayer(
-                            ActivePlayerState(
-                                engine = PlayerEngine(
-                                    context, profile, Target(mediaId, episode?.canonicalEpisodeId), resp, onFinish = onReleasePlayer,
-                                ),
-                                media = media,
-                                episode = episode,
-                                episodes = episodes,
-                                excludedOptionIds = mutableListOf(option.optionId),
-                            ),
+                        val excluded = mutableListOf(option.optionId)
+                        if (resp.selectedOptionId.isNotBlank() && resp.selectedOptionId !in excluded) {
+                            excluded.add(resp.selectedOptionId)
+                        }
+                        activateSession(
+                            target = target,
+                            media = media,
+                            episode = episode,
+                            episodes = episodes,
+                            resolved = resp,
+                            initialSeekSeconds = initialSeekSeconds,
+                            excludedIds = excluded,
+                            onNaturalEnd = onNaturalEnd,
                         )
                         return@launch
                     }

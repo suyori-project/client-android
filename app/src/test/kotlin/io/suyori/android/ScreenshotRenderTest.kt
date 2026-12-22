@@ -120,6 +120,9 @@ class ScreenshotRenderTest {
             }
             rule.waitForIdle()
         }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(450L)
+        rule.waitForIdle()
         Thread.sleep(80)
         rule.waitForIdle()
         rule.runOnUiThread {
@@ -140,7 +143,7 @@ class ScreenshotRenderTest {
         audioFormatLabel = "EAC3 · 6ch · 48 kHz",
     )
 
-    private fun watchingTitles() = ScreenshotFixtures.sampleTitles.filter {
+    private fun watchingTitles() = ScreenshotFixtures.watchingLibraryTitles.filter {
         it.profileEntry?.status == WatchStatus.WATCH_STATUS_WATCHING
     }
 
@@ -207,7 +210,7 @@ class ScreenshotRenderTest {
             LibraryScreenContent(
                 selectedStatus = WatchStatus.WATCH_STATUS_WATCHING,
                 selectedDomain = null,
-                items = watchingTitles() + ScreenshotFixtures.sampleTitles.filter { it.profileEntry?.status == WatchStatus.WATCH_STATUS_REWATCHING },
+                items = watchingTitles().take(3),
                 conflictCount = 2,
                 pendingOfflineMutations = 0,
                 loading = false, syncing = false, error = null,
@@ -242,7 +245,7 @@ class ScreenshotRenderTest {
             LibraryScreenContent(
                 selectedStatus = WatchStatus.WATCH_STATUS_WATCHING,
                 selectedDomain = null,
-                items = ScreenshotFixtures.sampleTitles,
+                items = watchingTitles(),
                 conflictCount = 0,
                 pendingOfflineMutations = 0,
                 loading = false, syncing = false, error = null,

@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -69,6 +70,7 @@ fun PlayerScreen(
     val formFactor = LocalSuyoriFormFactor.current
     val activity = context as? Activity
     val playButtonFocus = remember { FocusRequester() }
+    val stageFocus = remember { FocusRequester() }
 
     var snapshot by remember(engine) { mutableStateOf(PlayerSnapshot()) }
     var hudVisible by remember(engine) { mutableStateOf(true) }
@@ -83,6 +85,10 @@ fun PlayerScreen(
     fun touchHud() {
         hudVisible = true
         lastInteraction = System.currentTimeMillis()
+    }
+
+    LaunchedEffect(hudVisible) {
+        if (!hudVisible) runCatching { stageFocus.requestFocus() }
     }
 
     // Lock sensor landscape & hide system bars on Phone/Tablet; restore cleanly on exit.
@@ -137,6 +143,7 @@ fun PlayerScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(SuyoriPalette.CanvasBase)
+            .focusRequester(stageFocus)
             .focusable()
             .onPreviewKeyEvent { event ->
                 if (event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false

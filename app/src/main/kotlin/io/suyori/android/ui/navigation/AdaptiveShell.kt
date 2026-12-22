@@ -36,7 +36,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -115,7 +114,7 @@ private fun FloatingBottomPill(
             .fillMaxWidth()
             .height(SuyoriSpacing.MobileBottomBarHeight)
             .clip(RoundedCornerShape(SuyoriRadii.Full))
-            .background(SuyoriPalette.SurfaceFrosted)
+            .background(SuyoriPalette.RailOverlay)
             .border(1.dp, SuyoriPalette.BorderSubtle, RoundedCornerShape(SuyoriRadii.Full))
             .padding(horizontal = 8.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
@@ -129,7 +128,7 @@ private fun FloatingBottomPill(
                     .height(44.dp)
                     .suyoriRingFocus(shape = RoundedCornerShape(SuyoriRadii.Full))
                     .clip(RoundedCornerShape(SuyoriRadii.Full))
-                    .background(if (selected) SuyoriPalette.SecondaryBg else SuyoriPalette.CanvasBase.copy(alpha = 0f))
+                    .background(if (selected) SuyoriPalette.SecondaryBg else SuyoriPalette.Transparent)
                     .clickable { onSelect(dest) }
                     .semantics { contentDescription = dest.label },
                 contentAlignment = Alignment.Center,
@@ -236,7 +235,7 @@ private fun RailItem(
             .height(44.dp)
             .suyoriRingFocus(shape = shape, scaleOnFocus = 1.03f)
             .clip(shape)
-            .background(if (selected) SuyoriPalette.SecondaryBg else Color.Transparent)
+            .background(if (selected) SuyoriPalette.SecondaryBg else SuyoriPalette.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = if (expanded) 12.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically,

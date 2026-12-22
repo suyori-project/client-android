@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.suyori.android.ui.components.PrimaryActionPill
 import io.suyori.android.ui.components.SecondaryActionPill
+import io.suyori.android.ui.components.SuyoriSpinner
 import io.suyori.android.ui.theme.SuyoriFontFamilies
 import io.suyori.android.ui.theme.SuyoriPalette
 import io.suyori.android.ui.theme.SuyoriRadii
@@ -136,13 +136,7 @@ fun DeviceCodePanel(
                         color = SuyoriPalette.Error,
                     )
                 } else {
-                    CircularProgressIndicator(
-                        progress = { 0.72f },
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = SuyoriPalette.Accent,
-                        trackColor = SuyoriPalette.BorderDefault,
-                    )
+                    SuyoriSpinner(size = 16.dp)
                     val mins = (secondsRemaining / 60).coerceAtLeast(0)
                     val secs = (secondsRemaining % 60).coerceAtLeast(0)
                     Text(

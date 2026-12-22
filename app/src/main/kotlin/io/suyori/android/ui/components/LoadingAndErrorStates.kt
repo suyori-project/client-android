@@ -1,5 +1,6 @@
 package io.suyori.android.ui.components
 
+import android.provider.Settings
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -21,24 +22,70 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.suyori.android.ui.theme.SuyoriPalette
 import io.suyori.android.ui.theme.SuyoriRadii
 
 @Composable
+internal fun isReduceMotionEnabled(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        runCatching {
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        }.getOrDefault(false)
+    }
+}
+
+/**
+ * Spinning indeterminate progress indicator that respects Android's system "Remove animations"
+ * accessibility setting (`ANIMATOR_DURATION_SCALE == 0`) by rendering a static arc instead of
+ * scheduling infinite frame callbacks.
+ */
+@Composable
+fun SuyoriSpinner(
+    size: Dp,
+    modifier: Modifier = Modifier,
+    strokeWidth: Dp = 2.dp,
+    color: Color = SuyoriPalette.Accent,
+    trackColor: Color = SuyoriPalette.BorderDefault,
+) {
+    if (isReduceMotionEnabled()) {
+        CircularProgressIndicator(
+            progress = { 0.72f },
+            modifier = modifier.size(size),
+            strokeWidth = strokeWidth,
+            color = color,
+            trackColor = trackColor,
+        )
+    } else {
+        CircularProgressIndicator(
+            modifier = modifier.size(size),
+            strokeWidth = strokeWidth,
+            color = color,
+            trackColor = trackColor,
+        )
+    }
+}
+
+@Composable
 fun rememberSkeletonColor(): Color {
+    if (isReduceMotionEnabled()) return SuyoriPalette.SurfaceElevated
     val transition = rememberInfiniteTransition(label = "skeletonPulse")
     val fraction by transition.animateFloat(
         initialValue = 0f,

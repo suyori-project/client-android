@@ -31,9 +31,7 @@ import io.suyori.android.ui.library.ProfileSettingsScreen
 import io.suyori.android.ui.library.SearchScreen
 import io.suyori.android.ui.player.PlayerScreen
 import io.suyori.android.ui.schedule.ScheduleScreen
-import io.suyori.android.ui.streams.StreamSelectorSheet
 import io.suyori.android.ui.theme.SuyoriMotion
-import io.suyori.core.AvailabilityState
 import io.suyori.core.CanonicalMedia
 import io.suyori.core.EpisodeMetadata
 import io.suyori.core.EpisodeRef
@@ -148,21 +146,31 @@ fun AppCoordinator(
         }
     }
 
-    fun requestPlay(media: CanonicalMedia, episode: EpisodeRef?, episodes: List<EpisodeMetadata> = emptyList()) {
+    lateinit var requestPlay: (CanonicalMedia, EpisodeRef?, List<EpisodeMetadata>) -> Unit
+
+    fun buildOnNaturalEnd(
+        media: CanonicalMedia,
+        episode: EpisodeRef?,
+        episodes: List<EpisodeMetadata>,
+    ): () -> Unit = liveAutoNextHandler(
+        isAutoNextEnabled = { autoNextEnabled },
+        media = media,
+        episode = episode,
+        episodes = episodes,
+        onAdvance = { m, nextRef, eps -> requestPlay(m, nextRef, eps) },
+    )
+
+    requestPlay = { media, episode, episodes ->
         val alwaysChoose = activeProfile.playbackPreferences?.streamSelectionMode ==
             StreamSelectionMode.STREAM_SELECTION_MODE_ALWAYS_CHOOSE
         if (alwaysChoose) {
             playback.openStreamSelector(media, episode, episodes)
         } else {
-            val currentIdx = episode?.let { ep ->
-                episodes.indexOfFirst { it.episodeRef?.canonicalEpisodeId == ep.canonicalEpisodeId }
-            } ?: -1
-            val nextRef = if (currentIdx >= 0) episodes.getOrNull(currentIdx + 1)?.episodeRef else null
             playback.launch(
-                media, episode, episodes,
-                onNaturalEnd = if (nextRef != null && autoNextEnabled) {
-                    { requestPlay(media, nextRef, episodes) }
-                } else null,
+                media,
+                episode,
+                episodes,
+                onNaturalEnd = buildOnNaturalEnd(media, episode, episodes),
             )
         }
     }
@@ -222,34 +230,11 @@ fun AppCoordinator(
             onBack = { releasePlayer() },
         )
         streamPicker?.let { picker ->
-            val subtitle = picker.episode?.let { "Episode ${it.episodeNumber}" } ?: picker.media.metadata?.releaseYear?.toString()
-            StreamSelectorSheet(
-                title = picker.media.primaryTitle(),
-                subtitle = subtitle,
-                options = picker.options,
-                loading = picker.loading,
-                activeOptionId = picker.activeOptionId,
-                savedPositionSeconds = picker.savedPositionSeconds,
-                acquiringOptionId = acquireState.optionId,
-                acquiringProgress = acquireState.progress,
-                onSelectOption = { opt, resume ->
-                    val seekTo = if (resume) picker.savedPositionSeconds else 0.0
-                    val needsAcquire = opt.availability == AvailabilityState.AVAILABILITY_STATE_UNCACHED_DOWNLOAD_REQUIRED
-                    if (needsAcquire && opt.acquisitionAllowed) {
-                        playback.startAcquireAndPlay(picker.media, picker.episode, picker.episodes, opt)
-                    } else {
-                        playback.launch(picker.media, picker.episode, picker.episodes, preferredOptionId = opt.optionId, initialSeekSeconds = seekTo)
-                    }
-                },
-                onCancelAcquire = playback::cancelAcquire,
-                onRefresh = {
-                    playback.openStreamSelector(
-                        picker.media, picker.episode, picker.episodes,
-                        bypassCache = true,
-                        savedPositionSeconds = picker.savedPositionSeconds,
-                        activeOptionId = picker.activeOptionId,
-                    )
-                },
+            StreamPickerOverlay(
+                picker = picker,
+                acquireState = acquireState,
+                playback = playback,
+                buildOnNaturalEnd = ::buildOnNaturalEnd,
                 onDismiss = {
                     playback.cancelAcquire()
                     streamPicker = null
@@ -290,11 +275,13 @@ fun AppCoordinator(
                     onOpenRelated = { relatedId -> detailsStack.add(relatedId) },
                     onToggleEpisodeWatched = { media, ep, watched ->
                         val mediaId = media.ref?.canonicalId ?: return@TitleDetailsScreen
-                        profile.save(
-                            OfflineMutation.LibraryUpdate(
+                        val episodeId = ep.canonicalEpisodeId.takeIf { it.isNotBlank() } ?: return@TitleDetailsScreen
+                        profile.markEpisodeWatched(
+                            OfflineMutation.EpisodeProgress(
                                 profileId = profile.profileId,
                                 canonicalMediaId = mediaId,
-                                progressCount = if (watched) ep.episodeNumber else (ep.episodeNumber - 1).coerceAtLeast(0),
+                                canonicalEpisodeId = episodeId,
+                                watched = watched,
                             ),
                         )
                         showToast(if (watched) "Marked watched" else "Marked unwatched")
@@ -358,34 +345,11 @@ fun AppCoordinator(
     }
 
     streamPicker?.let { picker ->
-        val subtitle = picker.episode?.let { "Episode ${it.episodeNumber}" } ?: picker.media.metadata?.releaseYear?.toString()
-        StreamSelectorSheet(
-            title = picker.media.primaryTitle(),
-            subtitle = subtitle,
-            options = picker.options,
-            loading = picker.loading,
-            activeOptionId = picker.activeOptionId,
-            savedPositionSeconds = picker.savedPositionSeconds,
-            acquiringOptionId = acquireState.optionId,
-            acquiringProgress = acquireState.progress,
-            onSelectOption = { opt, resume ->
-                val seekTo = if (resume) picker.savedPositionSeconds else 0.0
-                val needsAcquire = opt.availability == AvailabilityState.AVAILABILITY_STATE_UNCACHED_DOWNLOAD_REQUIRED
-                if (needsAcquire && opt.acquisitionAllowed) {
-                    playback.startAcquireAndPlay(picker.media, picker.episode, picker.episodes, opt)
-                } else {
-                    playback.launch(picker.media, picker.episode, picker.episodes, preferredOptionId = opt.optionId, initialSeekSeconds = seekTo)
-                }
-            },
-            onCancelAcquire = playback::cancelAcquire,
-            onRefresh = {
-                playback.openStreamSelector(
-                    picker.media, picker.episode, picker.episodes,
-                    bypassCache = true,
-                    savedPositionSeconds = picker.savedPositionSeconds,
-                    activeOptionId = picker.activeOptionId,
-                )
-            },
+        StreamPickerOverlay(
+            picker = picker,
+            acquireState = acquireState,
+            playback = playback,
+            buildOnNaturalEnd = ::buildOnNaturalEnd,
             onDismiss = {
                 playback.cancelAcquire()
                 streamPicker = null

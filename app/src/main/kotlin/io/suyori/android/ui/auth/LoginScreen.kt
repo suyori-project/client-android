@@ -19,7 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -44,7 +43,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import io.suyori.android.session.ProfileSync
 import io.suyori.android.ui.components.PrimaryActionPill
+import io.suyori.android.ui.components.SecondaryActionPill
 import io.suyori.android.ui.components.SuyoriBrandMark
+import io.suyori.android.ui.components.SuyoriSpinner
 import io.suyori.android.ui.theme.SuyoriPalette
 import io.suyori.android.ui.theme.SuyoriRadii
 import io.suyori.bridge.LoginAttempt
@@ -93,6 +94,7 @@ fun LoginScreen(
 
     var serverAddress by remember { mutableStateOf(prefs.getString(KEY_SERVER_ADDRESS, "").orEmpty()) }
     var editingServer by remember { mutableStateOf(serverAddress.isBlank()) }
+    var autoConnectAttempted by remember { mutableStateOf(false) }
     var client by remember { mutableStateOf<SuyoriConnectClient?>(null) }
     var providers by remember { mutableStateOf<List<AuthProviderInfo>>(emptyList()) }
     var pendingOidc by remember { mutableStateOf<PendingOidc?>(null) }
@@ -102,64 +104,47 @@ fun LoginScreen(
     var profileChoice by remember { mutableStateOf<PendingProfileChoice?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var connectGeneration by remember { mutableIntStateOf(0) }
 
     fun clearAttempt() {
         pendingOidc?.attempt?.close()
-        pendingOidc = null
-        deviceLogin = null
-        deviceExpired = false
+        pendingOidc = null; deviceLogin = null; deviceExpired = false
     }
 
     DisposableEffect(Unit) { onDispose { clearAttempt() } }
 
     fun finishWithProfiles(server: SuyoriConnectClient, userId: String, owned: List<Profile>) {
-        if (owned.size == 1) {
-            onSignIn(ProfileSync(context, server, userId, owned.single().profileId), owned.single(), owned)
-        } else {
-            profileChoice = PendingProfileChoice(server, userId, owned)
-        }
+        if (owned.size == 1) onSignIn(ProfileSync(context, server, userId, owned.single().profileId), owned.single(), owned)
+        else profileChoice = PendingProfileChoice(server, userId, owned)
     }
 
     suspend fun completeAuth(server: SuyoriConnectClient, tokens: SessionTokens?, user: UserAccount?) {
         val id = requireNotNull(user).userId
         val authenticated = server.withSession(requireNotNull(tokens), id)
-        val response = withContext(Dispatchers.IO) { authenticated.profiles.listProfiles() }
-        val owned = response.profiles.filter { it.userId == id && it.profileId.isNotBlank() }
-        if (owned.isEmpty()) {
-            errorMessage = "No profile is available for this account."
-            return
-        }
-        finishWithProfiles(authenticated, id, owned)
+        val owned = withContext(Dispatchers.IO) { authenticated.profiles.listProfiles() }.profiles
+            .filter { it.userId == id && it.profileId.isNotBlank() }
+        if (owned.isEmpty()) errorMessage = "No profile is available for this account."
+        else finishWithProfiles(authenticated, id, owned)
     }
 
     fun runTask(block: suspend () -> Unit) {
         if (busy) return
-        errorMessage = null
-        busy = true
+        errorMessage = null; busy = true
         scope.launch {
-            try {
-                block()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: LinkageError) {
-                errorMessage = "Missing a compatible native library in this build."
-            } catch (_: Exception) {
-                errorMessage = "Couldn't connect to that server. Check the HTTPS address and try again."
-            } finally {
-                busy = false
-            }
+            try { block() }
+            catch (e: CancellationException) { throw e }
+            catch (_: LinkageError) { errorMessage = "Missing a compatible native library in this build." }
+            catch (_: Exception) { errorMessage = "Couldn't connect to that server. Check the HTTPS address and try again." }
+            finally { busy = false }
         }
     }
 
     suspend fun beginDevice(server: SuyoriConnectClient, pluginId: String) {
-        val login = withContext(Dispatchers.IO) {
-            server.auth.beginDeviceLogin(BeginDeviceLoginRequest(pluginId))
-        }
+        val login = withContext(Dispatchers.IO) { server.auth.beginDeviceLogin(BeginDeviceLoginRequest(pluginId)) }
         require(login.userCode.isNotBlank() && login.deviceCode.isNotBlank())
         trustedHttpUrl(login.verificationUri)
         deviceSecondsLeft = login.expiresInSeconds.coerceAtLeast(60)
-        deviceExpired = false
-        deviceLogin = ActiveDeviceLogin(pluginId, login)
+        deviceExpired = false; deviceLogin = ActiveDeviceLogin(pluginId, login)
     }
 
     fun startDeviceFlow(server: SuyoriConnectClient, provider: AuthProviderInfo) {
@@ -171,9 +156,11 @@ fun LoginScreen(
         clearAttempt()
         val trimmed = address.trim()
         if (trimmed.isBlank()) return
+        val generation = ++connectGeneration
         runTask {
             val server = SuyoriConnectClient(trimmed)
             val list = withContext(Dispatchers.IO) { server.auth.listAuthProviders().providers }
+            if (generation != connectGeneration) return@runTask
             prefs.edit().putString(KEY_SERVER_ADDRESS, trimmed).apply()
             client = server
             providers = list
@@ -183,6 +170,14 @@ fun LoginScreen(
             } else if (tv && list.size == 1 && list.single().supportsDeviceFlow) {
                 beginDevice(server, list.single().pluginId)
             }
+        }
+    }
+
+    // Auto-connect returning users to their remembered server without an extra Continue click.
+    LaunchedEffect(Unit) {
+        if (!editingServer && serverAddress.isNotBlank() && client == null && !autoConnectAttempted) {
+            autoConnectAttempted = true
+            connectServer(serverAddress)
         }
     }
 
@@ -297,27 +292,35 @@ fun LoginScreen(
                     },
                     onCancel = { deviceLogin = null },
                     onChangeServer = {
+                        connectGeneration++
                         clearAttempt()
                         editingServer = true
                         client = null
                         providers = emptyList()
                     },
                 )
+            } else if (!editingServer && client == null && busy) {
+                val hostLabel = serverAddress.removePrefix("https://").removePrefix("http://").trimEnd('/')
+                Text("Connecting to $hostLabel…", style = MaterialTheme.typography.bodyMedium, color = SuyoriPalette.TextSecondary)
+                SecondaryActionPill(
+                    label = "Change server",
+                    onClick = {
+                        connectGeneration++
+                        clearAttempt()
+                        editingServer = true
+                        busy = false
+                        errorMessage = null
+                    },
+                )
             } else if (editingServer || client == null) {
                 OutlinedTextField(
                     value = serverAddress,
-                    onValueChange = {
-                        serverAddress = it
-                        errorMessage = null
-                    },
+                    onValueChange = { serverAddress = it; errorMessage = null },
                     singleLine = true,
                     enabled = !busy,
                     label = { Text("Server address") },
                     placeholder = { Text("https://media.example.org") },
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Uri,
-                        imeAction = ImeAction.Go,
-                    ),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = { connectServer(serverAddress) }),
                     shape = RoundedCornerShape(SuyoriRadii.Lg),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -330,7 +333,6 @@ fun LoginScreen(
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 )
-
                 PrimaryActionPill(
                     label = if (busy) "Connecting…" else "Continue",
                     enabled = !busy && serverAddress.isNotBlank(),
@@ -338,14 +340,14 @@ fun LoginScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
             } else {
-                val server = client
-                if (server != null) {
+                client?.let { server ->
                     LoginProvidersPanel(
                         serverAddress = serverAddress,
                         providers = providers,
                         tv = tv,
                         busy = busy,
                         onEditServer = {
+                            connectGeneration++
                             clearAttempt()
                             editingServer = true
                         },
@@ -381,19 +383,10 @@ fun LoginScreen(
             }
 
             if (busy) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.dp,
-                    color = SuyoriPalette.Accent,
-                )
+                SuyoriSpinner(size = 20.dp)
             }
-
             errorMessage?.let { msg ->
-                Text(
-                    text = msg,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = SuyoriPalette.Error,
-                )
+                Text(text = msg, style = MaterialTheme.typography.bodyMedium, color = SuyoriPalette.Error)
             }
         }
     }
