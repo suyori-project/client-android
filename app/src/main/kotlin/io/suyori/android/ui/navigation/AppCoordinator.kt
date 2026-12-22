@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.suyori.android.session.ProfileSync
+import io.suyori.android.ui.auth.OidcCallback
 import io.suyori.android.ui.components.SuyoriToastBanner
 import io.suyori.android.ui.details.TitleDetailsScreen
 import io.suyori.android.ui.home.HomeScreen
@@ -58,6 +59,8 @@ fun AppCoordinator(
     onSwitchProfile: (Profile) -> Unit,
     onProfileUpdated: (Profile) -> Unit,
     onSignOut: () -> Unit,
+    callback: OidcCallback? = null,
+    consumeCallback: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
@@ -325,6 +328,8 @@ fun AppCoordinator(
                         activeProfile = activeProfile,
                         allProfiles = allProfiles,
                         pendingOfflineMutations = queueStatus.pending,
+                        callback = callback,
+                        consumeCallback = consumeCallback,
                         onSwitchProfile = onSwitchProfile,
                         onProfileUpdated = onProfileUpdated,
                         onSignOut = onSignOut,

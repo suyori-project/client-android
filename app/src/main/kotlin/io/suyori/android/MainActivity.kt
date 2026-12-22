@@ -73,6 +73,8 @@ class MainActivity : ComponentActivity() {
                             activeProfile = currentProfile,
                             allProfiles = allProfiles,
                             tv = tv,
+                            callback = callback,
+                            consumeCallback = { callback = null },
                             onSwitchProfile = { next ->
                                 activeProfile = next
                                 session = ProfileSync(

@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import io.suyori.android.session.ProfileSync
+import io.suyori.android.ui.auth.OidcCallback
 import io.suyori.android.ui.components.SecondaryActionPill
 import io.suyori.android.ui.components.SuyoriFilterChip
 import io.suyori.android.ui.theme.LocalSuyoriFormFactor
@@ -47,6 +48,7 @@ import io.suyori.android.ui.theme.SuyoriPalette
 import io.suyori.android.ui.theme.SuyoriRadii
 import io.suyori.android.ui.theme.SuyoriSpacing
 import io.suyori.android.ui.theme.tabular
+import io.suyori.core.CompleteProfileTrackerOAuthRequest
 import io.suyori.core.PlaybackPreferences
 import io.suyori.core.Profile
 import io.suyori.core.StartProfileTrackerOAuthRequest
@@ -61,6 +63,8 @@ import kotlinx.coroutines.withContext
 
 private const val TRACKER_REDIRECT = "suyori://callback"
 
+private class PendingTrackerOAuth(val pluginId: String, val displayName: String, val state: String)
+
 @Composable
 fun ProfileSettingsScreen(
     profile: ProfileSync,
@@ -72,6 +76,9 @@ fun ProfileSettingsScreen(
     onSignOut: () -> Unit,
     onToast: (String) -> Unit,
     modifier: Modifier = Modifier,
+    callback: OidcCallback? = null,
+    consumeCallback: () -> Unit = {},
+    onOpenBrowser: ((String) -> Unit)? = null,
 ) {
     val formFactor = LocalSuyoriFormFactor.current
     val context = LocalContext.current
@@ -82,8 +89,9 @@ fun ProfileSettingsScreen(
     }
     var availableTrackers by remember { mutableStateOf<List<TrackerProvider>>(emptyList()) }
     var links by remember(activeProfile) { mutableStateOf(activeProfile.trackerLinks) }
+    var pendingTracker by remember(profile.profileId) { mutableStateOf<PendingTrackerOAuth?>(null) }
 
-    LaunchedEffect(profile.profileId) {
+    suspend fun refreshProfileState() {
         runCatching {
             withContext(Dispatchers.IO) { profile.client.profiles.listProfiles() }
         }.onSuccess { resp ->
@@ -91,6 +99,43 @@ fun ProfileSettingsScreen(
             resp.profiles.firstOrNull { it.profileId == activeProfile.profileId }?.let {
                 links = it.trackerLinks
                 prefs = it.playbackPreferences ?: PlaybackPreferences()
+                onProfileUpdated(it)
+            }
+        }
+    }
+
+    LaunchedEffect(profile.profileId) { refreshProfileState() }
+
+    LaunchedEffect(callback, pendingTracker) {
+        val result = callback ?: return@LaunchedEffect
+        val pending = pendingTracker ?: return@LaunchedEffect
+        consumeCallback()
+        pendingTracker = null
+        if (result.state != pending.state || result.code.isNullOrBlank()) {
+            onToast("${pending.displayName} sign-in was canceled or expired.")
+            return@LaunchedEffect
+        }
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    profile.client.profiles.completeProfileTrackerOAuth(
+                        CompleteProfileTrackerOAuthRequest(
+                            profileId = profile.profileId,
+                            pluginId = pending.pluginId,
+                            code = result.code,
+                            state = pending.state,
+                            redirectUri = TRACKER_REDIRECT,
+                        ),
+                    )
+                }
+            }.onSuccess { resp ->
+                resp.link?.let { linked ->
+                    links = links.filterNot { it.pluginId == linked.pluginId } + linked
+                }
+                refreshProfileState()
+                onToast("Connected ${pending.displayName}")
+            }.onFailure {
+                onToast("Couldn't finish connecting ${pending.displayName}")
             }
         }
     }
@@ -256,15 +301,21 @@ fun ProfileSettingsScreen(
                                 onClick = {
                                     scope.launch {
                                         runCatching {
-                                            withContext(Dispatchers.IO) {
+                                            val resp = withContext(Dispatchers.IO) {
                                                 profile.client.profiles.startProfileTrackerOAuth(
                                                     StartProfileTrackerOAuthRequest(profile.profileId, tracker.pluginId, TRACKER_REDIRECT),
                                                 )
                                             }
-                                        }.onSuccess { resp ->
+                                            require(resp.state.isNotBlank())
                                             val safeUrl = trustedHttpUrl(resp.authorizationUrl)
-                                            CustomTabsIntent.Builder().build().launchUrl(context, safeUrl.toUri())
+                                            pendingTracker = PendingTrackerOAuth(tracker.pluginId, tracker.displayName, resp.state)
+                                            if (onOpenBrowser != null) {
+                                                onOpenBrowser(safeUrl)
+                                            } else {
+                                                CustomTabsIntent.Builder().build().launchUrl(context, safeUrl.toUri())
+                                            }
                                         }.onFailure {
+                                            pendingTracker = null
                                             onToast("Couldn't start tracker sign-in")
                                         }
                                     }

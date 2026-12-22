@@ -19,12 +19,14 @@ class ConnectClientTest {
     private val seenPaths = Collections.synchronizedList(mutableListOf<String>())
     private val seenAuthHeaders = Collections.synchronizedList(mutableListOf<String?>())
     private val seenProtocolVersions = Collections.synchronizedList(mutableListOf<String?>())
+    private val seenMarkBodies = Collections.synchronizedList(mutableListOf<String>())
 
     @BeforeTest
     fun setUp() {
         seenPaths.clear()
         seenAuthHeaders.clear()
         seenProtocolVersions.clear()
+        seenMarkBodies.clear()
 
         server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { exchange ->
@@ -32,7 +34,11 @@ class ConnectClientTest {
             seenPaths.add(path)
             seenAuthHeaders.add(exchange.requestHeaders.getFirst("Authorization"))
             seenProtocolVersions.add(exchange.requestHeaders.getFirst("Connect-Protocol-Version"))
+            val reqBody = exchange.requestBody.readBytes().toString(StandardCharsets.UTF_8)
             exchange.requestBody.close()
+            if (path == "/suyori.api.v1.LibraryService/MarkEpisodeWatched") {
+                seenMarkBodies.add(reqBody)
+            }
 
             val (status, responseBody) = when (path) {
                 "/suyori.api.v1.AuthService/ListAuthProviders" -> 200 to """
@@ -210,5 +216,40 @@ class ConnectClientTest {
         // Verify ConnectRPC protocol headers and bearer token propagation
         assertTrue(seenProtocolVersions.all { it == "1" })
         assertTrue(seenAuthHeaders.drop(4).all { it == "Bearer android-token-123" })
+    }
+
+    @Test
+    fun flushOfflineQueueRoutesExplicitWatchedAndUnwatchedTogglesToMarkEpisodeWatched() {
+        val client = SuyoriConnectClient(baseUrl = baseUrl, accessToken = "tok-toggle")
+        val queue = OfflineProgressQueue()
+        val now = Instant.parse("2027-01-15T09:00:00Z")
+        queue.enqueueEpisodeProgress(
+            OfflineMutation.EpisodeProgress(
+                profileId = "prof-1",
+                canonicalMediaId = "media-01",
+                canonicalEpisodeId = "ep-01",
+                watched = true,
+            ),
+            now = now,
+        )
+        queue.enqueueEpisodeProgress(
+            OfflineMutation.EpisodeProgress(
+                profileId = "prof-1",
+                canonicalMediaId = "media-01",
+                canonicalEpisodeId = "ep-02",
+                watched = false,
+            ),
+            now = now.plusSeconds(1),
+        )
+        val report = client.flushOfflineQueue(queue, now.plusSeconds(2))
+        assertEquals(2, report.acknowledged)
+        assertEquals(0, report.dropped)
+        assertEquals(0, report.retried)
+        assertTrue(queue.isEmpty())
+        assertEquals(2, seenMarkBodies.size)
+        assertTrue(seenMarkBodies[0].contains("\"canonicalEpisodeId\":\"ep-01\""))
+        assertTrue(seenMarkBodies[0].contains("\"watched\":true"))
+        assertTrue(seenMarkBodies[1].contains("\"canonicalEpisodeId\":\"ep-02\""))
+        assertTrue(!seenMarkBodies[1].contains("\"watched\":true"))
     }
 }

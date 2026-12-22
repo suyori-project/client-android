@@ -46,8 +46,7 @@ import io.suyori.android.ui.navigation.TopDestination
 import io.suyori.android.ui.player.CinemaHudOverlay
 import io.suyori.android.ui.player.StatsForNerdsContent
 import io.suyori.android.ui.schedule.LocalAiringItem
-import io.suyori.android.ui.schedule.ScheduleMobileAgenda
-import io.suyori.android.ui.schedule.ScheduleWeekGrid
+import io.suyori.android.ui.schedule.ScheduleScreenContent
 import io.suyori.android.ui.streams.StreamSelectorContent
 import io.suyori.android.ui.theme.SuyoriPalette
 import io.suyori.android.ui.theme.SuyoriRadii
@@ -198,10 +197,15 @@ class ScreenshotRenderTest {
             LocalAiringItem(AiringScheduleEntry(m, ScreenshotFixtures.detailEpisodes[i]), today, "%02d:00".format(15 + i * 2), i == 0)
         }
         AdaptiveShell(TopDestination.CALENDAR, false, {}) {
-            Column(Modifier.fillMaxSize().padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Schedule", style = MaterialTheme.typography.headlineSmall, color = SuyoriPalette.TextPrimary, modifier = Modifier.padding(horizontal = 16.dp))
-                ScheduleMobileAgenda(days, today, days.indexOf(today).coerceAtLeast(0), {}, items, {})
-            }
+            ScheduleScreenContent(
+                weekStart = days.first(), weekDays = days, today = today,
+                selectedDomain = null, inLibraryOnly = false,
+                selectedDayIndex = days.indexOf(today).coerceAtLeast(0),
+                itemsByDay = mapOf(today to items), loading = false, error = null,
+                onPrevWeek = {}, onToday = {}, onNextWeek = {},
+                onSelectDomain = {}, onToggleInLibrary = {}, onSelectDay = {},
+                onRetry = {}, onOpenDetails = {},
+            )
         }
     }
 
@@ -310,10 +314,15 @@ class ScreenshotRenderTest {
                 }
             }
             AdaptiveShell(TopDestination.CALENDAR, true, {}) {
-                Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Text("Schedule", style = MaterialTheme.typography.headlineSmall, color = SuyoriPalette.TextPrimary)
-                    ScheduleWeekGrid(days, today, map, {}, initialFocusRequester = focus)
-                }
+                ScheduleScreenContent(
+                    weekStart = days.first(), weekDays = days, today = today,
+                    selectedDomain = null, inLibraryOnly = false,
+                    selectedDayIndex = days.indexOf(today).coerceAtLeast(0),
+                    itemsByDay = map, loading = false, error = null,
+                    onPrevWeek = {}, onToday = {}, onNextWeek = {},
+                    onSelectDomain = {}, onToggleInLibrary = {}, onSelectDay = {},
+                    onRetry = {}, onOpenDetails = {}, initialFocusRequester = focus,
+                )
             }
         }
     }

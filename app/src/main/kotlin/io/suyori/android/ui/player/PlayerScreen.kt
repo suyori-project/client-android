@@ -87,8 +87,13 @@ fun PlayerScreen(
         lastInteraction = System.currentTimeMillis()
     }
 
-    LaunchedEffect(hudVisible) {
-        if (!hudVisible) runCatching { stageFocus.requestFocus() }
+    LaunchedEffect(hudVisible, activeSheet, formFactor.isTv) {
+        if (!hudVisible && activeSheet == PlayerSheetKind.NONE) {
+            runCatching { stageFocus.requestFocus() }
+        } else if (hudVisible && activeSheet == PlayerSheetKind.NONE && formFactor.isTv) {
+            delay(50)
+            runCatching { playButtonFocus.requestFocus() }
+        }
     }
 
     // Lock sensor landscape & hide system bars on Phone/Tablet; restore cleanly on exit.
@@ -208,7 +213,6 @@ fun PlayerScreen(
                     KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
                         if (!hudVisible) {
                             touchHud()
-                            runCatching { playButtonFocus.requestFocus() }
                             true
                         } else {
                             touchHud(); false

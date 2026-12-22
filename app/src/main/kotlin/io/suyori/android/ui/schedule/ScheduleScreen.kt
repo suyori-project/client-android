@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.unit.dp
 import io.suyori.android.session.ProfileSync
 import io.suyori.android.ui.components.EmptyState
@@ -85,6 +86,7 @@ fun ScheduleScreen(
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var retryToken by remember { mutableIntStateOf(0) }
+    var loadedKey by remember { mutableStateOf<Pair<LocalDate, MediaDomain?>?>(null) }
 
     val weekStart = remember(today, weekOffset) {
         today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).plusWeeks(weekOffset.toLong())
@@ -92,6 +94,11 @@ fun ScheduleScreen(
     val weekDays = remember(weekStart) { (0..6).map { weekStart.plusDays(it.toLong()) } }
 
     LaunchedEffect(weekStart, selectedDomain, retryToken) {
+        val queryKey = weekStart to selectedDomain
+        if (loadedKey != queryKey) {
+            entries = emptyList()
+            loadedKey = queryKey
+        }
         loading = true
         error = null
         try {
@@ -136,6 +143,51 @@ fun ScheduleScreen(
             .groupBy { it.localDate }
     }
 
+    ScheduleScreenContent(
+        weekStart = weekStart,
+        weekDays = weekDays,
+        today = today,
+        selectedDomain = selectedDomain,
+        inLibraryOnly = inLibraryOnly,
+        selectedDayIndex = selectedDayIndex,
+        itemsByDay = itemsByDay,
+        loading = loading,
+        error = error,
+        onPrevWeek = { weekOffset-- },
+        onToday = { weekOffset = 0; selectedDayIndex = today.dayOfWeek.value - 1 },
+        onNextWeek = { weekOffset++ },
+        onSelectDomain = { selectedDomain = it },
+        onToggleInLibrary = { inLibraryOnly = !inLibraryOnly },
+        onSelectDay = { selectedDayIndex = it },
+        onRetry = { retryToken++ },
+        onOpenDetails = onOpenDetails,
+        modifier = modifier,
+    )
+}
+
+@Composable
+internal fun ScheduleScreenContent(
+    weekStart: LocalDate,
+    weekDays: List<LocalDate>,
+    today: LocalDate,
+    selectedDomain: MediaDomain?,
+    inLibraryOnly: Boolean,
+    selectedDayIndex: Int,
+    itemsByDay: Map<LocalDate, List<LocalAiringItem>>,
+    loading: Boolean,
+    error: String?,
+    onPrevWeek: () -> Unit,
+    onToday: () -> Unit,
+    onNextWeek: () -> Unit,
+    onSelectDomain: (MediaDomain?) -> Unit,
+    onToggleInLibrary: () -> Unit,
+    onSelectDay: (Int) -> Unit,
+    onRetry: () -> Unit,
+    onOpenDetails: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    initialFocusRequester: FocusRequester? = null,
+) {
+    val formFactor = LocalSuyoriFormFactor.current
     val horizontalPad = if (formFactor.isTv) 32.dp else 16.dp
     Column(
         modifier = modifier
@@ -164,19 +216,16 @@ fun ScheduleScreen(
                 FrostedIconButton(
                     icon = Icons.Outlined.ChevronLeft,
                     contentDescription = "Previous week",
-                    onClick = { weekOffset-- },
+                    onClick = onPrevWeek,
                 )
                 SecondaryActionPill(
                     label = "Today",
-                    onClick = {
-                        weekOffset = 0
-                        selectedDayIndex = today.dayOfWeek.value - 1
-                    },
+                    onClick = onToday,
                 )
                 FrostedIconButton(
                     icon = Icons.Outlined.ChevronRight,
                     contentDescription = "Next week",
-                    onClick = { weekOffset++ },
+                    onClick = onNextWeek,
                 )
             }
         }
@@ -189,23 +238,23 @@ fun ScheduleScreen(
                 items = SCHEDULE_DOMAINS.map { it.first },
                 selected = selectedDomain,
                 labelOf = { dom -> SCHEDULE_DOMAINS.firstOrNull { it.first == dom }?.second ?: "All" },
-                onSelect = { selectedDomain = it },
+                onSelect = onSelectDomain,
                 contentPadding = PaddingValues(start = horizontalPad, end = 8.dp),
             )
             SuyoriFilterChip(
                 label = "In library",
                 selected = inLibraryOnly,
                 accentActive = true,
-                onClick = { inLibraryOnly = !inLibraryOnly },
+                onClick = onToggleInLibrary,
             )
             Spacer(Modifier.weight(1f))
         }
 
         when {
-            error != null && entries.isEmpty() -> ErrorRetryState(
+            error != null -> ErrorRetryState(
                 title = "Couldn't load the schedule",
-                message = error.orEmpty(),
-                onRetry = { retryToken++ },
+                message = error,
+                onRetry = onRetry,
             )
             !loading && itemsByDay.isEmpty() -> EmptyState(
                 icon = Icons.Outlined.CalendarMonth,
@@ -220,7 +269,7 @@ fun ScheduleScreen(
                 weekDays = weekDays,
                 today = today,
                 selectedDayIndex = selectedDayIndex,
-                onSelectDay = { selectedDayIndex = it },
+                onSelectDay = onSelectDay,
                 items = itemsByDay[weekDays[selectedDayIndex.coerceIn(0, 6)]].orEmpty(),
                 onOpenDetails = onOpenDetails,
             )
@@ -229,6 +278,7 @@ fun ScheduleScreen(
                 today = today,
                 itemsByDay = itemsByDay,
                 onOpenDetails = onOpenDetails,
+                initialFocusRequester = initialFocusRequester,
                 modifier = Modifier.padding(horizontal = horizontalPad),
             )
         }

@@ -3,9 +3,12 @@ package io.suyori.android.ui.player
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -33,6 +36,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +44,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import io.suyori.android.player.PlayerEngine
 import io.suyori.android.player.PlayerSnapshot
@@ -52,6 +59,7 @@ import io.suyori.android.ui.theme.SuyoriPalette
 import io.suyori.android.ui.theme.SuyoriRadii
 import io.suyori.android.ui.theme.suyoriRingFocus
 import io.suyori.android.ui.theme.tabular
+import kotlinx.coroutines.delay
 
 enum class VideoAspectMode(val label: String) {
     FIT("Fit"),
@@ -60,6 +68,7 @@ enum class VideoAspectMode(val label: String) {
 }
 
 /** Right-docked translucent in-player sheet keeping video visible behind it. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PlayerSideSheet(
     kind: PlayerSheetKind,
@@ -83,12 +92,17 @@ fun PlayerSideSheet(
         PlayerSheetKind.TOGETHER -> "Watch Together"
         else -> ""
     }
+    val initialFocus = remember { FocusRequester() }
+    LaunchedEffect(kind) {
+        delay(50)
+        runCatching { initialFocus.requestFocus() }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(SuyoriPalette.ModalBackdrop.copy(alpha = 0.45f))
-            .clickable(onClick = onDismiss),
+            .pointerInput(Unit) { detectTapGestures { onDismiss() } },
     ) {
         Column(
             modifier = Modifier
@@ -97,7 +111,7 @@ fun PlayerSideSheet(
                 .fillMaxHeight()
                 .background(SuyoriPalette.SurfaceFrosted)
                 .border(1.dp, SuyoriPalette.BorderSubtle)
-                .clickable(enabled = false) {}
+                .pointerInput(Unit) { detectTapGestures {} }
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -111,6 +125,7 @@ fun PlayerSideSheet(
                     icon = Icons.Outlined.Close,
                     contentDescription = "Close",
                     onClick = onDismiss,
+                    modifier = Modifier.focusRequester(initialFocus),
                 )
             }
 
@@ -152,7 +167,10 @@ fun PlayerSideSheet(
                     }
                     PlayerSheetKind.SETTINGS -> {
                         Text("Speed", style = MaterialTheme.typography.labelMedium, color = SuyoriPalette.TextSecondary)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                             listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { speed ->
                                 SuyoriFilterChip(
                                     label = "${speed}x",

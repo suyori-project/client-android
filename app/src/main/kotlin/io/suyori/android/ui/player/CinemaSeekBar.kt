@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +38,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
@@ -139,9 +139,15 @@ fun CinemaSeekBar(
             val clampedX = rawX.coerceIn(0f, (trackWidthPx - previewWidthPx).coerceAtLeast(0f))
             val chapterTitle = chapters.lastOrNull { it.startSeconds <= previewSeconds }?.title
 
+            val gapPx = with(density) { 8.dp.roundToPx() }
             Column(
                 modifier = Modifier
-                    .offset { IntOffset(clampedX.roundToInt(), with(density) { (-126).dp.roundToPx() }) }
+                    .layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                        layout(0, 0) {
+                            placeable.place(clampedX.roundToInt(), -placeable.height - gapPx)
+                        }
+                    }
                     .width(previewWidth)
                     .clip(RoundedCornerShape(SuyoriRadii.Sm))
                     .background(SuyoriPalette.SurfaceFrosted)

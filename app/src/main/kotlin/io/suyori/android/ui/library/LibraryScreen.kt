@@ -99,8 +99,14 @@ fun LibraryScreen(
     var syncing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var localRefresh by remember { mutableIntStateOf(0) }
+    var loadedKey by remember { mutableStateOf<Pair<WatchStatus, MediaDomain?>?>(null) }
 
     LaunchedEffect(selectedStatus, selectedDomain, refreshSignal, localRefresh) {
+        val queryKey = selectedStatus to selectedDomain
+        if (loadedKey != queryKey) {
+            items = emptyList()
+            loadedKey = queryKey
+        }
         loading = true
         error = null
         try {
@@ -349,7 +355,7 @@ internal fun LibraryScreenContent(
         )
 
         when {
-            error != null && items.isEmpty() -> ErrorRetryState(
+            error != null -> ErrorRetryState(
                 title = "Couldn't load your library",
                 message = error,
                 onRetry = onRetry,

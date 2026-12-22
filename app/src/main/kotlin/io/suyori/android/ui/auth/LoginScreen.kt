@@ -129,15 +129,15 @@ fun LoginScreen(
         else finishWithProfiles(authenticated, id, owned)
     }
 
-    fun runTask(block: suspend () -> Unit) {
+    fun runTask(generation: Int = connectGeneration, block: suspend () -> Unit) {
         if (busy) return
         errorMessage = null; busy = true
         scope.launch {
             try { block() }
             catch (e: CancellationException) { throw e }
-            catch (_: LinkageError) { errorMessage = "Missing a compatible native library in this build." }
-            catch (_: Exception) { errorMessage = "Couldn't connect to that server. Check the HTTPS address and try again." }
-            finally { busy = false }
+            catch (_: LinkageError) { if (generation == connectGeneration) errorMessage = "Missing a compatible native library in this build." }
+            catch (_: Exception) { if (generation == connectGeneration) errorMessage = "Couldn't connect to that server. Check the HTTPS address and try again." }
+            finally { if (generation == connectGeneration) busy = false }
         }
     }
 
@@ -160,7 +160,7 @@ fun LoginScreen(
         if (trimmed.isBlank()) return
         keyboard?.hide()
         val generation = ++connectGeneration
-        runTask {
+        runTask(generation) {
             val server = SuyoriConnectClient(trimmed)
             val list = withContext(Dispatchers.IO) { server.auth.listAuthProviders().providers }
             if (generation != connectGeneration) return@runTask

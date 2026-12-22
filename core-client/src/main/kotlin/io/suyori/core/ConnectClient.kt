@@ -217,10 +217,11 @@ class SuyoriConnectClient(
             try {
                 when (val payload = item.payload) {
                     is OfflineMutation.EpisodeProgress -> {
-                        // Core auto-completes at 85%. Preserve an explicit unwatched value after a late seek.
+                        // Core auto-completes at 85%. Preserve explicit watched/unwatched toggles and late-seek states.
                         val duration = payload.durationSeconds ?: 0.0
                         val lateSeek = duration > 0.0 && (payload.positionSeconds ?: 0.0) >= duration * 0.85
-                        if (payload.canonicalEpisodeId.isNotBlank() && (payload.watched || lateSeek)) {
+                        val explicitToggle = payload.positionSeconds == null && payload.durationSeconds == null
+                        if (payload.canonicalEpisodeId.isNotBlank() && (payload.watched || lateSeek || explicitToggle)) {
                             library.markEpisodeWatched(payload.toMarkEpisodeWatchedRequest(item.idempotencyKey))
                         } else {
                             val sample = payload.toReportPlaybackProgressRequest(item.idempotencyKey, item.updatedAt)
