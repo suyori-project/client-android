@@ -67,6 +67,7 @@ fun HomeScreen(
     onResume: (CanonicalMedia) -> Unit,
     onOpenSearch: () -> Unit,
     onRetry: () -> Unit,
+    primaryFocusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier,
 ) {
     val formFactor = LocalSuyoriFormFactor.current
@@ -77,7 +78,7 @@ fun HomeScreen(
         else -> 136.dp
     }
     val continueWidth = if (formFactor.isTv) 276.dp else 238.dp
-    val heroFocus = remember { FocusRequester() }
+    val heroFocus = primaryFocusRequester ?: remember { FocusRequester() }
 
     val heroItems = remember(shelves) {
         shelves.flatMap { it.items }

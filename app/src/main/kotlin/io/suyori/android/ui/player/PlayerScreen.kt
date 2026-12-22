@@ -38,12 +38,10 @@ import androidx.media3.ui.PlayerView
 import io.suyori.android.player.PlayerEngine
 import io.suyori.android.player.PlayerSnapshot
 import io.suyori.android.ui.components.SuyoriToastBanner
-import io.suyori.android.ui.streams.StreamSelectorSheet
 import io.suyori.android.ui.theme.LocalSuyoriFormFactor
 import io.suyori.android.ui.theme.SuyoriMotion
 import io.suyori.android.ui.theme.SuyoriPalette
 import io.suyori.core.EpisodeMetadata
-import io.suyori.core.RankedStreamOption
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
@@ -59,9 +57,11 @@ fun PlayerScreen(
     title: String,
     subtitle: String?,
     nextEpisode: EpisodeMetadata?,
+    autoNextEnabled: Boolean,
     autoSkipEnabled: Boolean,
     toastMessage: String?,
-    onSwitchStream: (RankedStreamOption, Double) -> Unit,
+    onAutoNextChange: (Boolean) -> Unit,
+    onOpenVersions: (Double) -> Unit,
     onPlayNextEpisode: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -77,7 +77,6 @@ fun PlayerScreen(
     var activeSheet by remember(engine) { mutableStateOf(PlayerSheetKind.NONE) }
     var showStats by remember(engine) { mutableStateOf(false) }
     var aspectMode by remember { mutableStateOf(VideoAspectMode.FIT) }
-    var autoNext by remember { mutableStateOf(true) }
     var autoSkip by remember(autoSkipEnabled) { mutableStateOf(autoSkipEnabled) }
     var nextEpisodeDismissed by remember(engine) { mutableStateOf(false) }
 
@@ -142,8 +141,30 @@ fun PlayerScreen(
             .onPreviewKeyEvent { event ->
                 if (event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
                 when (event.nativeKeyEvent.keyCode) {
-                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                        engine.toggle(); touchHud(); true
+                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                    KeyEvent.KEYCODE_SPACE,
+                    KeyEvent.KEYCODE_K -> {
+                        if (activeSheet == PlayerSheetKind.NONE) {
+                            engine.toggle(); touchHud(); true
+                        } else false
+                    }
+                    KeyEvent.KEYCODE_M -> {
+                        if (activeSheet == PlayerSheetKind.NONE) {
+                            engine.toggleMute(); touchHud(); true
+                        } else false
+                    }
+                    KeyEvent.KEYCODE_C -> {
+                        if (activeSheet == PlayerSheetKind.NONE && snapshot.captions.isNotEmpty()) {
+                            val curIdx = snapshot.captions.indexOfFirst { it.selected }
+                            val next = snapshot.captions.getOrNull(curIdx + 1)
+                            engine.selectCaption(next); touchHud(); true
+                        } else false
+                    }
+                    KeyEvent.KEYCODE_S -> {
+                        val skip = snapshot.skip
+                        if (activeSheet == PlayerSheetKind.NONE && skip != null && engine.together.canControl) {
+                            engine.seek(skip.endSeconds); touchHud(); true
+                        } else false
                     }
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
                         if (!hudVisible && activeSheet == PlayerSheetKind.NONE) {
@@ -248,7 +269,14 @@ fun PlayerScreen(
             onSkipSegment = { engine.seek(it); touchHud() },
             onPlayNextEpisode = onPlayNextEpisode,
             onDismissNextEpisode = { nextEpisodeDismissed = true },
-            onOpenSheet = { activeSheet = it; hudVisible = true },
+            onOpenSheet = { kind ->
+                if (kind == PlayerSheetKind.VERSIONS) {
+                    onOpenVersions(snapshot.position)
+                } else {
+                    activeSheet = kind
+                    hudVisible = true
+                }
+            },
             playButtonFocus = playButtonFocus,
         )
 
@@ -263,34 +291,16 @@ fun PlayerScreen(
             )
         }
 
-        if (activeSheet == PlayerSheetKind.VERSIONS) {
-            StreamSelectorSheet(
-                title = title,
-                subtitle = subtitle,
-                options = engine.resolved.alternativeOptions.ifEmpty { engine.resolved.fallbackOptions },
-                loading = false,
-                activeOptionId = engine.resolved.selectedOptionId,
-                savedPositionSeconds = snapshot.position,
-                acquiringOptionId = null,
-                acquiringProgress = null,
-                onSelectOption = { opt, resume ->
-                    activeSheet = PlayerSheetKind.NONE
-                    onSwitchStream(opt, if (resume) snapshot.position else 0.0)
-                },
-                onCancelAcquire = {},
-                onRefresh = {},
-                onDismiss = { activeSheet = PlayerSheetKind.NONE; touchHud() },
-            )
-        } else if (activeSheet != PlayerSheetKind.NONE) {
+        if (activeSheet != PlayerSheetKind.NONE) {
             PlayerSideSheet(
                 kind = activeSheet,
                 engine = engine,
                 snapshot = snapshot,
                 aspectMode = aspectMode,
-                autoNext = autoNext,
+                autoNext = autoNextEnabled,
                 autoSkip = autoSkip,
                 onAspectChange = { aspectMode = it },
-                onAutoNextChange = { autoNext = it },
+                onAutoNextChange = onAutoNextChange,
                 onAutoSkipChange = { autoSkip = it },
                 onOpenTogether = { activeSheet = PlayerSheetKind.TOGETHER },
                 onToggleStatsForNerds = { showStats = !showStats },

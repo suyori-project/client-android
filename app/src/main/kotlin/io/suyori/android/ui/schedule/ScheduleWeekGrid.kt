@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,6 +32,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -46,46 +50,49 @@ import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
 
-/** 7-column Dark Cinema weekly schedule grid with TV 10-foot bottom preview strip. */
+/** Clean hairline 7-column Dark Cinema weekly schedule grid with TV 10-foot bottom preview bar. */
 @Composable
 fun ScheduleWeekGrid(
     weekDays: List<LocalDate>,
     today: LocalDate,
     itemsByDay: Map<LocalDate, List<LocalAiringItem>>,
     onOpenDetails: (String) -> Unit,
+    initialFocusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier,
 ) {
     val formFactor = LocalSuyoriFormFactor.current
     var focusedItem by remember { mutableStateOf<LocalAiringItem?>(null) }
 
     Column(modifier = modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            weekDays.forEach { day ->
+        HorizontalDivider(color = SuyoriPalette.BorderSubtle)
+        Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            weekDays.forEachIndexed { dayIndex, day ->
                 val isToday = day == today
                 val isPast = day.isBefore(today)
                 val dayItems = itemsByDay[day].orEmpty()
+
+                if (dayIndex > 0) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .width(1.dp)
+                            .background(SuyoriPalette.BorderSubtle),
+                    )
+                }
+
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(SuyoriRadii.Lg))
-                        .background(if (isToday) SuyoriPalette.SurfaceElevated else SuyoriPalette.CanvasSubtle)
-                        .border(
-                            width = 1.dp,
-                            color = if (isToday) SuyoriPalette.BorderDefault else SuyoriPalette.BorderSubtle,
-                            shape = RoundedCornerShape(SuyoriRadii.Lg),
-                        )
-                        .alpha(if (isPast) 0.62f else 1f)
-                        .padding(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                        .background(if (isToday) SuyoriPalette.SurfaceElevated else SuyoriPalette.Transparent)
+                        .alpha(if (isPast) 0.60f else 1f)
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                     ) {
                         Text(
                             text = day.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()).take(3),
@@ -96,7 +103,7 @@ fun ScheduleWeekGrid(
                             modifier = Modifier
                                 .size(24.dp)
                                 .clip(CircleShape)
-                                .background(if (isToday) SuyoriPalette.Accent else SuyoriPalette.CanvasBase),
+                                .background(if (isToday) SuyoriPalette.Accent else SuyoriPalette.Transparent),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
@@ -109,8 +116,10 @@ fun ScheduleWeekGrid(
                         }
                     }
 
+                    HorizontalDivider(color = SuyoriPalette.BorderSubtle)
+
                     LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                         contentPadding = PaddingValues(bottom = 12.dp),
                     ) {
                         items(
@@ -121,19 +130,20 @@ fun ScheduleWeekGrid(
                             val mediaId = media.ref?.canonicalId ?: return@items
                             val epNum = item.entry.episode?.episodeRef?.episodeNumber ?: 0
                             val status = media.profileEntry?.status?.takeIf { it != WatchStatus.WATCH_STATUS_UNSPECIFIED }
+                            val attachFocus = isToday && item == dayItems.firstOrNull() && initialFocusRequester != null
 
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .then(if (attachFocus) Modifier.focusRequester(initialFocusRequester) else Modifier)
                                     .suyoriRingFocus(
                                         shape = RoundedCornerShape(SuyoriRadii.Sm),
                                         scaleOnFocus = 1.02f,
                                         onFocused = { isFocused -> if (isFocused) focusedItem = item },
                                     )
                                     .clip(RoundedCornerShape(SuyoriRadii.Sm))
-                                    .background(SuyoriPalette.SurfaceOverlay)
                                     .clickable { onOpenDetails(mediaId) }
-                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    .padding(horizontal = 6.dp, vertical = 7.dp),
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                                 Row(
@@ -158,12 +168,12 @@ fun ScheduleWeekGrid(
                                         text = media.primaryTitle(),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = SuyoriPalette.TextPrimary,
-                                        maxLines = 1,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier.fillMaxWidth().padding(start = 11.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
                                     Text(
@@ -178,6 +188,7 @@ fun ScheduleWeekGrid(
                                     )
                                 }
                             }
+                            HorizontalDivider(color = SuyoriPalette.BorderSubtle.copy(alpha = 0.5f))
                         }
                     }
                 }
@@ -191,18 +202,18 @@ fun ScheduleWeekGrid(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 16.dp)
+                    .padding(bottom = 12.dp)
+                    .height(60.dp)
                     .clip(RoundedCornerShape(SuyoriRadii.Lg))
                     .background(SuyoriPalette.SurfaceElevated)
-                    .border(1.dp, SuyoriPalette.BorderSubtle, RoundedCornerShape(SuyoriRadii.Lg))
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 PosterArtwork(
                     url = media.posterUrl(),
                     title = media.primaryTitle(),
                     domain = media.ref?.domain ?: MediaDomain.MEDIA_DOMAIN_ANIME,
-                    modifier = Modifier.width(34.dp),
+                    modifier = Modifier.width(30.dp),
                 )
                 Spacer(Modifier.width(12.dp))
                 Text(

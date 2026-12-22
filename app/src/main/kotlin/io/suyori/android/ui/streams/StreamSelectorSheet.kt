@@ -48,6 +48,7 @@ import io.suyori.android.ui.components.rememberSkeletonColor
 import io.suyori.android.ui.theme.LocalSuyoriFormFactor
 import io.suyori.android.ui.theme.SuyoriPalette
 import io.suyori.android.ui.theme.SuyoriRadii
+import io.suyori.android.ui.theme.suyoriRingFocus
 import io.suyori.android.ui.theme.tabular
 import io.suyori.core.CacheProgress
 import io.suyori.core.RankedStreamOption
@@ -129,7 +130,7 @@ fun StreamSelectorSheet(
 }
 
 @Composable
-private fun StreamSelectorContent(
+internal fun StreamSelectorContent(
     title: String,
     subtitle: String?,
     options: List<RankedStreamOption>,
@@ -142,13 +143,14 @@ private fun StreamSelectorContent(
     onCancelAcquire: () -> Unit,
     onRefresh: () -> Unit,
     onDismiss: () -> Unit,
+    initialFocusRequester: FocusRequester? = null,
 ) {
     val visible = remember(options) { StreamFilterLogic.visibleOptions(options) }
     val filters = remember(visible) { StreamFilterLogic.availableFilters(visible) }
     var selectedFilter by remember(filters) { mutableStateOf(StreamQuickFilter.ALL) }
     var resumeFromSaved by remember(savedPositionSeconds) { mutableStateOf(savedPositionSeconds > 10.0) }
     val filtered = remember(visible, selectedFilter) { StreamFilterLogic.apply(visible, selectedFilter) }
-    val firstRowFocus = remember { FocusRequester() }
+    val firstRowFocus = initialFocusRequester ?: remember { FocusRequester() }
 
     LaunchedEffect(loading, filtered.size) {
         if (!loading && filtered.isNotEmpty()) {
@@ -293,6 +295,7 @@ private fun SegmentedResumeTab(
     Box(
         modifier = modifier
             .fillMaxHeight()
+            .suyoriRingFocus(shape = RoundedCornerShape(SuyoriRadii.Full))
             .clip(RoundedCornerShape(SuyoriRadii.Full))
             .background(if (selected) SuyoriPalette.PrimaryBg else SuyoriPalette.SurfaceOverlay)
             .clickable(onClick = onClick),

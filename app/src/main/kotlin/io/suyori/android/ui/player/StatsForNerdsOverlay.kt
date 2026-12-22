@@ -21,7 +21,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import io.suyori.android.player.PlayerEngine
 import io.suyori.android.player.PlayerSnapshot
@@ -29,6 +28,7 @@ import io.suyori.android.ui.components.FrostedIconButton
 import io.suyori.android.ui.theme.SuyoriMonoTextStyle
 import io.suyori.android.ui.theme.SuyoriPalette
 import io.suyori.android.ui.theme.SuyoriRadii
+import io.suyori.core.FallbackTrace
 
 /**
  * Secondary diagnostics overlay ("Stats for Nerds").
@@ -51,12 +51,33 @@ fun StatsForNerdsOverlay(
         ?: stream?.deliveryMode?.name?.removePrefix("DELIVERY_MODE_")?.replace('_', ' ')
         ?: "Unknown"
 
+    StatsForNerdsContent(
+        deliveryLabel = deliveryLabel,
+        videoFormatLabel = snapshot.videoFormatLabel,
+        audioFormatLabel = snapshot.audioFormatLabel,
+        sessionId = stream?.sessionId,
+        trace = trace,
+        onClose = onClose,
+        modifier = modifier,
+    )
+}
+
+@Composable
+internal fun StatsForNerdsContent(
+    deliveryLabel: String,
+    videoFormatLabel: String,
+    audioFormatLabel: String,
+    sessionId: String?,
+    trace: FallbackTrace?,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(
         modifier = modifier
             .width(340.dp)
             .heightIn(max = 380.dp)
             .clip(RoundedCornerShape(SuyoriRadii.Lg))
-            .background(Color(0xD909090B))
+            .background(SuyoriPalette.StatsOverlayBg)
             .border(1.dp, SuyoriPalette.BorderDefault, RoundedCornerShape(SuyoriRadii.Lg))
             .padding(14.dp)
             .verticalScroll(rememberScrollState()),
@@ -72,10 +93,10 @@ fun StatsForNerdsOverlay(
         }
 
         TelemetryRow("Delivery", deliveryLabel)
-        if (snapshot.videoFormatLabel.isNotBlank()) TelemetryRow("Video", snapshot.videoFormatLabel)
-        if (snapshot.audioFormatLabel.isNotBlank()) TelemetryRow("Audio", snapshot.audioFormatLabel)
+        if (videoFormatLabel.isNotBlank()) TelemetryRow("Video", videoFormatLabel)
+        if (audioFormatLabel.isNotBlank()) TelemetryRow("Audio", audioFormatLabel)
         TelemetryRow("Player", "Media3 ExoPlayer")
-        stream?.sessionId?.takeIf { it.isNotBlank() }?.let { id ->
+        sessionId?.takeIf { it.isNotBlank() }?.let { id ->
             val short = if (id.length > 8) "…${id.takeLast(6)}" else id
             TelemetryRow("Session", short)
         }

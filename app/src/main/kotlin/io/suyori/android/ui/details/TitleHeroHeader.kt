@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -176,13 +177,13 @@ internal fun TitleHeroHeader(
 
                     Spacer(Modifier.height(4.dp))
 
+                    val scoreVal = entry?.scoreNormalized?.takeIf { it > 0 }
                     val statusLabel = buildString {
                         append(status?.displayLabel ?: "Add to library")
                         if (entry != null && entry.progressCount > 0) {
                             append(" · ${entry.progressCount}")
                             media.metadata?.totalEpisodes?.takeIf { it > 0 }?.let { append("/$it") }
                         }
-                        entry?.scoreNormalized?.takeIf { it > 0 }?.let { append(" · $it") }
                     }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -236,6 +237,25 @@ internal fun TitleHeroHeader(
                                 color = SuyoriPalette.TextPrimary,
                                 maxLines = 1,
                             )
+                            if (scoreVal != null) {
+                                Text(
+                                    text = "·",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = SuyoriPalette.TextTertiary,
+                                )
+                                Icon(
+                                    imageVector = Icons.Outlined.Star,
+                                    contentDescription = null,
+                                    tint = SuyoriPalette.StatusPaused,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = scoreVal.toString(),
+                                    style = MaterialTheme.typography.labelLarge.tabular(),
+                                    color = SuyoriPalette.TextPrimary,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }

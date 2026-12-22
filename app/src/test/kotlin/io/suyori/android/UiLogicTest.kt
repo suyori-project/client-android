@@ -72,4 +72,31 @@ class UiLogicTest {
         assertTrue(m[3][3]) // Finder center
         assertNull(QrMatrix.encode("x".repeat(200)))
     }
+
+    @Test
+    fun qrMatrixCopy2FormatBitsMatchCopy1AndVersion6InterleavesTwoBlocks() {
+        val m = QrMatrix.encode("https://id.example.org/device?user_code=WXYZ-1234")!!
+        val n = m.size
+        // ISO/IEC 18004: Copy 1 horizontal (8, 0..5) holds bits 14..9; Copy 2 vertical (n-1..n-6, 8) holds bits 14..9.
+        for (i in 0..5) {
+            assertEquals("Format bit $i mismatch", m[8][i], m[n - 1 - i][8])
+        }
+        assertEquals("Format bit 8 mismatch", m[8][7], m[n - 7][8])
+        // Dark module fixed at (n - 8, 8).
+        assertTrue(m[n - 8][8])
+
+        // Version 6-L payload (120 bytes -> 2 interleaved (68, 18) blocks = 172 codewords).
+        val v6 = QrMatrix.encode("https://id.example.org/device/" + "a".repeat(90))
+        assertNotNull(v6)
+        assertEquals(41, v6!!.size)
+
+        val blockData = IntArray(136) { it }
+        val interleaved = QrMatrix.interleaveBlocks(blockData, blockCount = 2, ecPerBlock = 18)
+        assertEquals(172, interleaved.size)
+        // First two bytes come from block 0 index 0 and block 1 index 0.
+        assertEquals(0, interleaved[0])
+        assertEquals(68, interleaved[1])
+        assertEquals(1, interleaved[2])
+        assertEquals(69, interleaved[3])
+    }
 }

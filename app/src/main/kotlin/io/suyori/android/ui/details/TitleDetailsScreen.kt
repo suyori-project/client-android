@@ -53,8 +53,8 @@ fun TitleDetailsScreen(
     canonicalMediaId: String,
     refreshSignal: Int,
     onBack: () -> Unit,
-    onPlay: (CanonicalMedia, EpisodeRef?) -> Unit,
-    onOpenVersions: (CanonicalMedia, EpisodeRef?) -> Unit,
+    onPlay: (CanonicalMedia, EpisodeRef?, List<EpisodeMetadata>) -> Unit,
+    onOpenVersions: (CanonicalMedia, EpisodeRef?, List<EpisodeMetadata>) -> Unit,
     onOpenRelated: (String) -> Unit,
     onToggleEpisodeWatched: (CanonicalMedia, EpisodeRef, Boolean) -> Unit,
     onToast: (String) -> Unit,
@@ -97,99 +97,26 @@ fun TitleDetailsScreen(
         }
     }
 
+    TitleDetailsContent(
+        media = media,
+        episodes = episodes,
+        relations = relations,
+        loading = loading,
+        error = error,
+        expandSynopsis = expandSynopsis,
+        primaryFocusRequester = if (formFactor.isTv) primaryFocus else null,
+        onBack = onBack,
+        onRetry = { retryToken++ },
+        onToggleSynopsis = { expandSynopsis = !expandSynopsis },
+        onPlay = { m, ep -> onPlay(m, ep, episodes) },
+        onOpenVersions = { m, ep -> onOpenVersions(m, ep, episodes) },
+        onEditLibrary = { showEditor = true },
+        onOpenRelated = onOpenRelated,
+        onToggleEpisodeWatched = onToggleEpisodeWatched,
+        modifier = modifier,
+    )
+
     val currentMedia = media
-    Box(modifier = modifier.fillMaxSize().background(SuyoriPalette.CanvasBase)) {
-        when {
-            loading && currentMedia == null -> HomeLoadingSkeleton(isTv = formFactor.isTv)
-            error != null && currentMedia == null -> Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                ErrorRetryState(
-                    title = "Couldn't load this title",
-                    message = error.orEmpty(),
-                    onRetry = { retryToken++ },
-                )
-            }
-            currentMedia != null -> {
-                val domain = currentMedia.ref?.domain ?: currentMedia.metadata?.domain ?: MediaDomain.MEDIA_DOMAIN_UNSPECIFIED
-                val watchedIds = currentMedia.profileEntry?.watchedEpisodeIds?.toSet().orEmpty()
-                val nextEp = episodes.firstOrNull { ep ->
-                    val epId = ep.episodeRef?.canonicalEpisodeId ?: return@firstOrNull false
-                    epId !in watchedIds
-                } ?: episodes.firstOrNull()
-                val isStandaloneMovie = (domain == MediaDomain.MEDIA_DOMAIN_MOVIE ||
-                    currentMedia.metadata?.animeFormat == AnimeFormat.ANIME_FORMAT_MOVIE) && episodes.size <= 1
-
-                val primaryLabel = when {
-                    isStandaloneMovie -> if ((currentMedia.profileEntry?.progressCount ?: 0) > 0) "Resume" else "Play"
-                    nextEp != null && watchedIds.isNotEmpty() -> {
-                        val s = nextEp.episodeRef?.seasonNumber?.let { "S%02d".format(it) }.orEmpty()
-                        val e = nextEp.episodeRef?.episodeNumber ?: 1
-                        if (s.isNotEmpty()) "Resume ${s}E%02d".format(e) else "Resume Ep $e"
-                    }
-                    else -> "Play Episode 1"
-                }
-
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 48.dp),
-                    verticalArrangement = Arrangement.spacedBy(24.dp),
-                ) {
-                    item(key = "hero") {
-                        TitleHeroHeader(
-                            media = currentMedia,
-                            domain = domain,
-                            primaryLabel = primaryLabel,
-                            expandSynopsis = expandSynopsis,
-                            onToggleSynopsis = { expandSynopsis = !expandSynopsis },
-                            onPrimaryClick = { onPlay(currentMedia, nextEp?.episodeRef) },
-                            onOpenVersions = { onOpenVersions(currentMedia, nextEp?.episodeRef) },
-                            onEditLibrary = { showEditor = true },
-                            primaryFocusRequester = if (formFactor.isTv) primaryFocus else null,
-                        )
-                    }
-
-                    if (!isStandaloneMovie && episodes.isNotEmpty()) {
-                        item(key = "episodes") {
-                            EpisodeSection(
-                                episodes = episodes,
-                                domain = domain,
-                                fallbackBackdropUrl = currentMedia.backdropUrl() ?: currentMedia.posterUrl(),
-                                watchedIds = watchedIds,
-                                nextEpisodeId = nextEp?.episodeRef?.canonicalEpisodeId,
-                                onPlayEpisode = { ep -> onPlay(currentMedia, ep) },
-                                onOpenVersions = { ep -> onOpenVersions(currentMedia, ep) },
-                                onToggleWatched = { ep, watched -> onToggleEpisodeWatched(currentMedia, ep, watched) },
-                                modifier = Modifier.padding(horizontal = if (formFactor.isTv) 32.dp else 16.dp),
-                            )
-                        }
-                    }
-
-                    if (relations.isNotEmpty()) {
-                        item(key = "relations") {
-                            RelationsRail(
-                                relations = relations,
-                                onOpenRelated = onOpenRelated,
-                                horizontalPad = if (formFactor.isTv) 32.dp else 16.dp,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        FrostedIconButton(
-            icon = Icons.AutoMirrored.Outlined.ArrowBack,
-            contentDescription = "Back",
-            onClick = onBack,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .statusBarsPadding()
-                .padding(start = 16.dp, top = 12.dp),
-        )
-    }
-
     if (showEditor && currentMedia != null) {
         LibraryEditorSheet(
             media = currentMedia,
@@ -225,6 +152,119 @@ fun TitleDetailsScreen(
                 }
             },
             onDismiss = { showEditor = false },
+        )
+    }
+}
+
+@Composable
+internal fun TitleDetailsContent(
+    media: CanonicalMedia?,
+    episodes: List<EpisodeMetadata>,
+    relations: List<CanonicalMediaRelation>,
+    loading: Boolean,
+    error: String?,
+    expandSynopsis: Boolean,
+    primaryFocusRequester: FocusRequester?,
+    onBack: () -> Unit,
+    onRetry: () -> Unit,
+    onToggleSynopsis: () -> Unit,
+    onPlay: (CanonicalMedia, EpisodeRef?) -> Unit,
+    onOpenVersions: (CanonicalMedia, EpisodeRef?) -> Unit,
+    onEditLibrary: () -> Unit,
+    onOpenRelated: (String) -> Unit,
+    onToggleEpisodeWatched: (CanonicalMedia, EpisodeRef, Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val formFactor = LocalSuyoriFormFactor.current
+    Box(modifier = modifier.fillMaxSize().background(SuyoriPalette.CanvasBase)) {
+        when {
+            loading && media == null -> HomeLoadingSkeleton(isTv = formFactor.isTv)
+            error != null && media == null -> Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                ErrorRetryState(
+                    title = "Couldn't load this title",
+                    message = error,
+                    onRetry = onRetry,
+                )
+            }
+            media != null -> {
+                val domain = media.ref?.domain ?: media.metadata?.domain ?: MediaDomain.MEDIA_DOMAIN_UNSPECIFIED
+                val watchedIds = media.profileEntry?.watchedEpisodeIds?.toSet().orEmpty()
+                val nextEp = episodes.firstOrNull { ep ->
+                    val epId = ep.episodeRef?.canonicalEpisodeId ?: return@firstOrNull false
+                    epId !in watchedIds
+                } ?: episodes.firstOrNull()
+                val isStandaloneMovie = (domain == MediaDomain.MEDIA_DOMAIN_MOVIE ||
+                    media.metadata?.animeFormat == AnimeFormat.ANIME_FORMAT_MOVIE) && episodes.size <= 1
+
+                val primaryLabel = when {
+                    isStandaloneMovie -> if ((media.profileEntry?.progressCount ?: 0) > 0) "Resume" else "Play"
+                    nextEp != null && watchedIds.isNotEmpty() -> {
+                        val s = nextEp.episodeRef?.seasonNumber?.let { "S%02d".format(it) }.orEmpty()
+                        val e = nextEp.episodeRef?.episodeNumber ?: 1
+                        if (s.isNotEmpty()) "Resume ${s}E%02d".format(e) else "Resume Ep $e"
+                    }
+                    else -> "Play Episode 1"
+                }
+
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 48.dp),
+                    verticalArrangement = Arrangement.spacedBy(24.dp),
+                ) {
+                    item(key = "hero") {
+                        TitleHeroHeader(
+                            media = media,
+                            domain = domain,
+                            primaryLabel = primaryLabel,
+                            expandSynopsis = expandSynopsis,
+                            onToggleSynopsis = onToggleSynopsis,
+                            onPrimaryClick = { onPlay(media, nextEp?.episodeRef) },
+                            onOpenVersions = { onOpenVersions(media, nextEp?.episodeRef) },
+                            onEditLibrary = onEditLibrary,
+                            primaryFocusRequester = primaryFocusRequester,
+                        )
+                    }
+
+                    if (!isStandaloneMovie && episodes.isNotEmpty()) {
+                        item(key = "episodes") {
+                            EpisodeSection(
+                                episodes = episodes,
+                                domain = domain,
+                                fallbackBackdropUrl = media.backdropUrl() ?: media.posterUrl(),
+                                watchedIds = watchedIds,
+                                nextEpisodeId = nextEp?.episodeRef?.canonicalEpisodeId,
+                                onPlayEpisode = { ep -> onPlay(media, ep) },
+                                onOpenVersions = { ep -> onOpenVersions(media, ep) },
+                                onToggleWatched = { ep, watched -> onToggleEpisodeWatched(media, ep, watched) },
+                                modifier = Modifier.padding(horizontal = if (formFactor.isTv) 32.dp else 16.dp),
+                            )
+                        }
+                    }
+
+                    if (relations.isNotEmpty()) {
+                        item(key = "relations") {
+                            RelationsRail(
+                                relations = relations,
+                                onOpenRelated = onOpenRelated,
+                                horizontalPad = if (formFactor.isTv) 32.dp else 16.dp,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        FrostedIconButton(
+            icon = Icons.AutoMirrored.Outlined.ArrowBack,
+            contentDescription = "Back",
+            onClick = onBack,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .statusBarsPadding()
+                .padding(start = 16.dp, top = 12.dp),
         )
     }
 }

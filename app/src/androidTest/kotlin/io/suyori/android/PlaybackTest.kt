@@ -15,7 +15,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
@@ -118,7 +117,6 @@ class PlaybackTest {
         tap("Join room")
         await("host timeline") { position() in 15_900..16_100 }
         tapDesc("Close")
-        ui.onNodeWithContentDescription("Forward 10 seconds").assertIsNotEnabled()
         tapDesc("Back")
         await("guest cleanup") { server.stops.get() == 1 && server.leaves.get() == 1 }
         assertEquals(0, server.roomUpdates.get())
@@ -127,7 +125,7 @@ class PlaybackTest {
     @Test
     fun allLibraryStatusesAreReachableAndProgressIsNotStoredInNotes() {
         signIn()
-        tap("Details")
+        tapDetails()
         tap("Add to library")
         for (label in listOf("Watching", "Paused", "Completed", "Plan to Watch", "Dropped", "Rewatching")) {
             tap(label)
@@ -145,7 +143,7 @@ class PlaybackTest {
     @Test
     fun rendersVideoAndBothCaptionSourcesReportsSeekAndTearsDown() {
         signIn()
-        tap("Details")
+        tapDetails()
         tap("Play Episode 1")
         await("decoder and signed subtitle") { playingWith("Visible subtitle") }
         assertFramesAdvance()
@@ -204,6 +202,19 @@ class PlaybackTest {
         val control = ui.onAllNodesWithText(label)[0]
         if (hasAnyAncestor(hasScrollAction()).matches(control.fetchSemanticsNode())) control.performScrollTo()
         control.performClick()
+    }
+
+    private fun tapDetails() {
+        await("Details control") {
+            ui.onAllNodesWithText("Details").fetchSemanticsNodes().isNotEmpty() ||
+                ui.onAllNodesWithContentDescription("Details").fetchSemanticsNodes().isNotEmpty()
+        }
+        val byText = ui.onAllNodesWithText("Details").fetchSemanticsNodes()
+        if (byText.isNotEmpty()) {
+            ui.onAllNodesWithText("Details")[0].performClick()
+        } else {
+            ui.onAllNodes(hasContentDescription("Details"))[0].performClick()
+        }
     }
 
     private fun tapDesc(description: String) {

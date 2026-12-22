@@ -74,6 +74,7 @@ fun AppCoordinator(
     var homeError by remember { mutableStateOf<String?>(null) }
     var refreshSignal by remember { mutableIntStateOf(0) }
     var toast by remember { mutableStateOf<String?>(null) }
+    var autoNextEnabled by remember { mutableStateOf(true) }
     var streamPicker by remember { mutableStateOf<StreamPickerState?>(null) }
     var activePlayer by remember { mutableStateOf<ActivePlayerState?>(null) }
     var acquireState by remember { mutableStateOf(AcquireUiState()) }
@@ -153,7 +154,16 @@ fun AppCoordinator(
         if (alwaysChoose) {
             playback.openStreamSelector(media, episode, episodes)
         } else {
-            playback.launch(media, episode, episodes)
+            val currentIdx = episode?.let { ep ->
+                episodes.indexOfFirst { it.episodeRef?.canonicalEpisodeId == ep.canonicalEpisodeId }
+            } ?: -1
+            val nextRef = if (currentIdx >= 0) episodes.getOrNull(currentIdx + 1)?.episodeRef else null
+            playback.launch(
+                media, episode, episodes,
+                onNaturalEnd = if (nextRef != null && autoNextEnabled) {
+                    { requestPlay(media, nextRef, episodes) }
+                } else null,
+            )
         }
     }
 
@@ -194,17 +204,58 @@ fun AppCoordinator(
             title = playing.media.primaryTitle(),
             subtitle = epSubtitle,
             nextEpisode = nextEpisode,
+            autoNextEnabled = autoNextEnabled,
             autoSkipEnabled = autoSkip,
             toastMessage = toast,
-            onSwitchStream = { opt, resumeAt ->
-                playback.launch(playing.media, playing.episode, playing.episodes, opt.optionId, initialSeekSeconds = resumeAt)
+            onAutoNextChange = { autoNextEnabled = it },
+            onOpenVersions = { pos ->
+                playback.openStreamSelector(
+                    playing.media, playing.episode, playing.episodes,
+                    savedPositionSeconds = pos,
+                    activeOptionId = playing.engine.resolved.selectedOptionId,
+                )
             },
             onPlayNextEpisode = {
                 val nextRef = nextEpisode?.episodeRef ?: return@PlayerScreen
-                playback.launch(playing.media, nextRef, playing.episodes)
+                requestPlay(playing.media, nextRef, playing.episodes)
             },
             onBack = { releasePlayer() },
         )
+        streamPicker?.let { picker ->
+            val subtitle = picker.episode?.let { "Episode ${it.episodeNumber}" } ?: picker.media.metadata?.releaseYear?.toString()
+            StreamSelectorSheet(
+                title = picker.media.primaryTitle(),
+                subtitle = subtitle,
+                options = picker.options,
+                loading = picker.loading,
+                activeOptionId = picker.activeOptionId,
+                savedPositionSeconds = picker.savedPositionSeconds,
+                acquiringOptionId = acquireState.optionId,
+                acquiringProgress = acquireState.progress,
+                onSelectOption = { opt, resume ->
+                    val seekTo = if (resume) picker.savedPositionSeconds else 0.0
+                    val needsAcquire = opt.availability == AvailabilityState.AVAILABILITY_STATE_UNCACHED_DOWNLOAD_REQUIRED
+                    if (needsAcquire && opt.acquisitionAllowed) {
+                        playback.startAcquireAndPlay(picker.media, picker.episode, picker.episodes, opt)
+                    } else {
+                        playback.launch(picker.media, picker.episode, picker.episodes, preferredOptionId = opt.optionId, initialSeekSeconds = seekTo)
+                    }
+                },
+                onCancelAcquire = playback::cancelAcquire,
+                onRefresh = {
+                    playback.openStreamSelector(
+                        picker.media, picker.episode, picker.episodes,
+                        bypassCache = true,
+                        savedPositionSeconds = picker.savedPositionSeconds,
+                        activeOptionId = picker.activeOptionId,
+                    )
+                },
+                onDismiss = {
+                    playback.cancelAcquire()
+                    streamPicker = null
+                },
+            )
+        }
         return
     }
 
@@ -234,8 +285,8 @@ fun AppCoordinator(
                     canonicalMediaId = activeDetailId,
                     refreshSignal = refreshSignal,
                     onBack = { if (detailsStack.isNotEmpty()) detailsStack.removeAt(detailsStack.lastIndex) },
-                    onPlay = { media, ep -> requestPlay(media, ep) },
-                    onOpenVersions = { media, ep -> playback.openStreamSelector(media, ep) },
+                    onPlay = { media, ep, eps -> requestPlay(media, ep, eps) },
+                    onOpenVersions = { media, ep, eps -> playback.openStreamSelector(media, ep, eps) },
                     onOpenRelated = { relatedId -> detailsStack.add(relatedId) },
                     onToggleEpisodeWatched = { media, ep, watched ->
                         val mediaId = media.ref?.canonicalId ?: return@TitleDetailsScreen
@@ -313,20 +364,28 @@ fun AppCoordinator(
             subtitle = subtitle,
             options = picker.options,
             loading = picker.loading,
-            activeOptionId = null,
-            savedPositionSeconds = 0.0,
+            activeOptionId = picker.activeOptionId,
+            savedPositionSeconds = picker.savedPositionSeconds,
             acquiringOptionId = acquireState.optionId,
             acquiringProgress = acquireState.progress,
-            onSelectOption = { opt, _ ->
+            onSelectOption = { opt, resume ->
+                val seekTo = if (resume) picker.savedPositionSeconds else 0.0
                 val needsAcquire = opt.availability == AvailabilityState.AVAILABILITY_STATE_UNCACHED_DOWNLOAD_REQUIRED
                 if (needsAcquire && opt.acquisitionAllowed) {
                     playback.startAcquireAndPlay(picker.media, picker.episode, picker.episodes, opt)
                 } else {
-                    playback.launch(picker.media, picker.episode, picker.episodes, preferredOptionId = opt.optionId)
+                    playback.launch(picker.media, picker.episode, picker.episodes, preferredOptionId = opt.optionId, initialSeekSeconds = seekTo)
                 }
             },
             onCancelAcquire = playback::cancelAcquire,
-            onRefresh = { playback.openStreamSelector(picker.media, picker.episode, picker.episodes, bypassCache = true) },
+            onRefresh = {
+                playback.openStreamSelector(
+                    picker.media, picker.episode, picker.episodes,
+                    bypassCache = true,
+                    savedPositionSeconds = picker.savedPositionSeconds,
+                    activeOptionId = picker.activeOptionId,
+                )
+            },
             onDismiss = {
                 playback.cancelAcquire()
                 streamPicker = null

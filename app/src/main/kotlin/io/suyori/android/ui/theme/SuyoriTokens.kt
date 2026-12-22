@@ -70,8 +70,14 @@ object SuyoriPalette {
     val CardProgressFill = Color(0xFF38BDF8)
     val SkipSegment = Color(0xFFFBBF24)
 
-    // Modal backdrop
+    // Modal backdrop & overlays
     val ModalBackdrop = Color(0xBD09090B)
+    val RailOverlay = Color(0xEB121216)
+    val Transparent = Color(0x00000000)
+    val QrDark = Color(0xFF09090B)
+    val PagerInactive = Color(0x55FFFFFF)
+    val ChapterTick = Color(0xCCFFFFFF)
+    val StatsOverlayBg = Color(0xD909090B)
 }
 
 @Immutable

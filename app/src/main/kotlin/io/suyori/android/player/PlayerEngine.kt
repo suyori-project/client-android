@@ -47,6 +47,7 @@ class PlayerEngine(
     val resolved: ResolvePlaybackResponse,
     val initialSeekSeconds: Double = 0.0,
     private val onFailover: ((PlaybackFailureReason) -> Boolean)? = null,
+    private val onEnded: (() -> Unit)? = null,
     private val onFinish: (String?) -> Unit,
 ) : Player.Listener {
     private val stream = requireNotNull(resolved.primaryStream)
@@ -107,7 +108,11 @@ class PlayerEngine(
     override fun onPlaybackStateChanged(playbackState: Int) {
         if (!released && playbackState == Player.STATE_ENDED) {
             recordCoverage()
-            onFinish(if (rendered) null else "Playback ended before the first video frame.")
+            if (rendered && onEnded != null) {
+                onEnded.invoke()
+            } else {
+                onFinish(if (rendered) null else "Playback ended before the first video frame.")
+            }
         }
     }
 
@@ -188,6 +193,12 @@ class PlayerEngine(
     fun setSpeed(speed: Float) {
         player.setPlaybackSpeed(speed.coerceIn(0.5f, 2.0f))
         together.publish()
+    }
+
+    fun toggleMute(): Boolean {
+        val muted = player.volume == 0f
+        player.volume = if (muted) 1f else 0f
+        return !muted
     }
 
     private fun videoFormatLabel(): String {

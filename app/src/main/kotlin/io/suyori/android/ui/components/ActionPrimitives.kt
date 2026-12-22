@@ -37,6 +37,7 @@ import io.suyori.android.ui.theme.SuyoriBadges
 import io.suyori.android.ui.theme.SuyoriPalette
 import io.suyori.android.ui.theme.SuyoriRadii
 import io.suyori.android.ui.theme.SuyoriSpacing
+import io.suyori.android.ui.theme.suyoriFocusable
 import io.suyori.android.ui.theme.suyoriRingFocus
 import io.suyori.android.ui.theme.tabular
 
@@ -62,7 +63,11 @@ fun PrimaryActionPill(
         contentPadding = PaddingValues(horizontal = 22.dp, vertical = 0.dp),
         modifier = modifier
             .height(46.dp)
-            .suyoriRingFocus(shape = RoundedCornerShape(SuyoriRadii.Full)),
+            .suyoriFocusable(
+                shape = RoundedCornerShape(SuyoriRadii.Full),
+                scaleOnFocus = 1.04f,
+                drawOutward = true,
+            ),
     ) {
         if (icon != null) {
             Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(20.dp))

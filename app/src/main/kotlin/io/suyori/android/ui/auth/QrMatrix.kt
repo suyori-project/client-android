@@ -11,17 +11,18 @@ object QrMatrix {
         val version: Int,
         val size: Int,
         val dataCodewords: Int,
-        val ecCodewords: Int,
+        val ecCodewordsPerBlock: Int,
+        val blockCount: Int,
         val alignment: IntArray,
     )
 
     private val specs = listOf(
-        VersionSpec(1, 21, 19, 7, intArrayOf()),
-        VersionSpec(2, 25, 34, 10, intArrayOf(6, 18)),
-        VersionSpec(3, 29, 55, 15, intArrayOf(6, 22)),
-        VersionSpec(4, 33, 80, 20, intArrayOf(6, 26)),
-        VersionSpec(5, 37, 108, 26, intArrayOf(6, 30)),
-        VersionSpec(6, 41, 136, 36, intArrayOf(6, 34)),
+        VersionSpec(1, 21, 19, 7, 1, intArrayOf()),
+        VersionSpec(2, 25, 34, 10, 1, intArrayOf(6, 18)),
+        VersionSpec(3, 29, 55, 15, 1, intArrayOf(6, 22)),
+        VersionSpec(4, 33, 80, 20, 1, intArrayOf(6, 26)),
+        VersionSpec(5, 37, 108, 26, 1, intArrayOf(6, 30)),
+        VersionSpec(6, 41, 136, 18, 2, intArrayOf(6, 34)),
     )
 
     private val gfExp = IntArray(512)
@@ -43,9 +44,24 @@ object QrMatrix {
         val bytes = text.toByteArray(Charsets.UTF_8)
         val spec = specs.firstOrNull { bytes.size + 2 <= it.dataCodewords } ?: return null
         val data = encodeDataCodewords(bytes, spec.dataCodewords)
-        val ec = reedSolomon(data, spec.ecCodewords)
-        val stream = buildBitStream(data + ec)
+        val interleaved = interleaveBlocks(data, spec.blockCount, spec.ecCodewordsPerBlock)
+        val stream = buildBitStream(interleaved)
         return buildMatrix(spec, stream)
+    }
+
+    internal fun interleaveBlocks(data: IntArray, blockCount: Int, ecPerBlock: Int): IntArray {
+        val blockSize = data.size / blockCount
+        val dataBlocks = Array(blockCount) { b -> data.copyOfRange(b * blockSize, (b + 1) * blockSize) }
+        val ecBlocks = Array(blockCount) { b -> reedSolomon(dataBlocks[b], ecPerBlock) }
+        val out = IntArray(data.size + blockCount * ecPerBlock)
+        var idx = 0
+        for (i in 0 until blockSize) {
+            for (b in 0 until blockCount) out[idx++] = dataBlocks[b][i]
+        }
+        for (i in 0 until ecPerBlock) {
+            for (b in 0 until blockCount) out[idx++] = ecBlocks[b][i]
+        }
+        return out
     }
 
     private fun encodeDataCodewords(bytes: ByteArray, capacity: Int): IntArray {
@@ -211,7 +227,7 @@ object QrMatrix {
         m[7][8] = bit(6)
         for (i in 0..5) m[5 - i][8] = bit(5 - i)
         for (i in 0..7) m[8][n - 1 - i] = bit(i)
-        for (i in 0..6) m[n - 7 + i][8] = bit(14 - i)
+        for (i in 0..6) m[n - 1 - i][8] = bit(14 - i)
     }
 
     fun recommendedQuietZoneModules(): Int = ceil(2.0).toInt()

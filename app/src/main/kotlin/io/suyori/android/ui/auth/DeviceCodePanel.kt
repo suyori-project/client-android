@@ -22,6 +22,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -49,6 +51,7 @@ fun DeviceCodePanel(
     onRequestNewCode: () -> Unit,
     onCancel: () -> Unit,
     onChangeServer: () -> Unit,
+    primaryFocusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier,
 ) {
     val qrTarget = login.verificationUriComplete.ifBlank { login.verificationUri }
@@ -84,7 +87,7 @@ fun DeviceCodePanel(
                         for (c in 0 until count) {
                             if (matrix[r][c]) {
                                 drawRect(
-                                    color = Color(0xFF09090B),
+                                    color = SuyoriPalette.QrDark,
                                     topLeft = Offset(c * cell, r * cell),
                                     size = Size(cell + 0.5f, cell + 0.5f),
                                 )
@@ -134,9 +137,11 @@ fun DeviceCodePanel(
                     )
                 } else {
                     CircularProgressIndicator(
+                        progress = { 0.72f },
                         modifier = Modifier.size(16.dp),
                         strokeWidth = 2.dp,
                         color = SuyoriPalette.Accent,
+                        trackColor = SuyoriPalette.BorderDefault,
                     )
                     val mins = (secondsRemaining / 60).coerceAtLeast(0)
                     val secs = (secondsRemaining % 60).coerceAtLeast(0)
@@ -152,9 +157,17 @@ fun DeviceCodePanel(
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (expired) {
-                    PrimaryActionPill(label = "Get new code", onClick = onRequestNewCode)
+                    PrimaryActionPill(
+                        label = "Get new code",
+                        onClick = onRequestNewCode,
+                        modifier = if (primaryFocusRequester != null) Modifier.focusRequester(primaryFocusRequester) else Modifier,
+                    )
                 }
-                SecondaryActionPill(label = "Cancel", onClick = onCancel)
+                SecondaryActionPill(
+                    label = "Cancel",
+                    onClick = onCancel,
+                    modifier = if (!expired && primaryFocusRequester != null) Modifier.focusRequester(primaryFocusRequester) else Modifier,
+                )
                 SecondaryActionPill(label = "Change server", onClick = onChangeServer)
             }
         }

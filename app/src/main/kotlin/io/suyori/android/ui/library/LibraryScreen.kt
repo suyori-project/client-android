@@ -7,13 +7,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -54,6 +52,7 @@ import io.suyori.android.ui.theme.suyoriRingFocus
 import io.suyori.android.ui.theme.tabular
 import io.suyori.core.CanonicalMedia
 import io.suyori.core.ConflictPolicy
+import io.suyori.core.DeleteLibraryEntryRequest
 import io.suyori.core.ListLibraryEntriesRequest
 import io.suyori.core.ListSyncConflictsRequest
 import io.suyori.core.MediaDomain
@@ -89,9 +88,7 @@ fun LibraryScreen(
     onToast: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val formFactor = LocalSuyoriFormFactor.current
     val scope = rememberCoroutineScope()
-
     var selectedStatus by remember { mutableStateOf(WatchStatus.WATCH_STATUS_WATCHING) }
     var selectedDomain by remember { mutableStateOf<MediaDomain?>(null) }
     var items by remember { mutableStateOf<List<CanonicalMedia>>(emptyList()) }
@@ -121,9 +118,7 @@ fun LibraryScreen(
             items = if (resp.media.isNotEmpty()) {
                 resp.media
             } else {
-                resp.entries.map { entry ->
-                    CanonicalMedia(ref = entry.media, profileEntry = entry)
-                }
+                resp.entries.map { entry -> CanonicalMedia(ref = entry.media, profileEntry = entry) }
             }
             conflicts = runCatching {
                 withContext(Dispatchers.IO) {
@@ -139,150 +134,41 @@ fun LibraryScreen(
         }
     }
 
-    val columns = when (formFactor) {
-        SuyoriFormFactor.PhoneCompact -> 3
-        SuyoriFormFactor.TabletMedium -> 4
-        SuyoriFormFactor.TabletExpanded -> 6
-        SuyoriFormFactor.Tv -> 6
-    }
-    val horizontalPad = if (formFactor.isTv) 32.dp else 16.dp
-
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .padding(top = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPad),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text("Library", style = MaterialTheme.typography.headlineSmall, color = SuyoriPalette.TextPrimary)
-                if (conflicts.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .suyoriRingFocus(shape = RoundedCornerShape(SuyoriRadii.Full))
-                            .clip(RoundedCornerShape(SuyoriRadii.Full))
-                            .background(SuyoriBadges.Filler.background)
-                            .border(1.dp, SuyoriBadges.Filler.border, RoundedCornerShape(SuyoriRadii.Full))
-                            .clickable { showConflictsSheet = true }
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.WarningAmber,
-                            contentDescription = null,
-                            tint = SuyoriBadges.Filler.foreground,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(
-                            text = "${conflicts.size} ${if (conflicts.size == 1) "conflict" else "conflicts"}",
-                            style = MaterialTheme.typography.labelSmall.tabular(),
-                            color = SuyoriBadges.Filler.foreground,
-                        )
+    LibraryScreenContent(
+        selectedStatus = selectedStatus,
+        selectedDomain = selectedDomain,
+        items = items,
+        conflictCount = conflicts.size,
+        pendingOfflineMutations = pendingOfflineMutations,
+        loading = loading,
+        syncing = syncing,
+        error = error,
+        onSelectStatus = { selectedStatus = it },
+        onSelectDomain = { selectedDomain = it },
+        onOpenConflicts = { showConflictsSheet = true },
+        onRetryPending = { profile.retry() },
+        onSync = {
+            syncing = true
+            scope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        profile.client.library.triggerLibrarySync(TriggerLibrarySyncRequest(profile.profileId))
                     }
+                }.onSuccess {
+                    onToast("Library synced")
+                    localRefresh++
+                }.onFailure {
+                    onToast("Couldn't sync right now")
                 }
-                if (pendingOfflineMutations > 0) {
-                    Text(
-                        text = "$pendingOfflineMutations waiting to sync",
-                        style = MaterialTheme.typography.bodySmall.tabular(),
-                        color = SuyoriPalette.TextTertiary,
-                        modifier = Modifier.clickable { profile.retry() },
-                    )
-                }
+                syncing = false
             }
-
-            if (syncing) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(22.dp),
-                    strokeWidth = 2.dp,
-                    color = SuyoriPalette.Accent,
-                )
-            } else {
-                FrostedIconButton(
-                    icon = Icons.Outlined.Sync,
-                    contentDescription = "Sync library",
-                    onClick = {
-                        syncing = true
-                        scope.launch {
-                            runCatching {
-                                withContext(Dispatchers.IO) {
-                                    profile.client.library.triggerLibrarySync(TriggerLibrarySyncRequest(profile.profileId))
-                                }
-                            }.onSuccess {
-                                onToast("Library synced")
-                                localRefresh++
-                            }.onFailure {
-                                onToast("Couldn't sync right now")
-                            }
-                            syncing = false
-                        }
-                    },
-                )
-            }
-        }
-
-        // All 6 native statuses preserved
-        FilterPillRow(
-            items = WatchStatus.NATIVE_STATUSES,
-            selected = selectedStatus,
-            labelOf = { it.displayLabel },
-            onSelect = { selectedStatus = it },
-            contentPadding = PaddingValues(horizontal = horizontalPad),
-        )
-
-        FilterPillRow(
-            items = LIBRARY_DOMAINS.map { it.first },
-            selected = selectedDomain,
-            labelOf = { dom -> LIBRARY_DOMAINS.firstOrNull { it.first == dom }?.second ?: "All" },
-            onSelect = { selectedDomain = it },
-            contentPadding = PaddingValues(horizontal = horizontalPad),
-        )
-
-        when {
-            error != null && items.isEmpty() -> ErrorRetryState(
-                title = "Couldn't load your library",
-                message = error.orEmpty(),
-                onRetry = { localRefresh++ },
-            )
-            !loading && items.isEmpty() -> EmptyState(
-                icon = Icons.Outlined.Bookmarks,
-                title = "Nothing in ${selectedStatus.displayLabel}",
-                guidance = "Titles you add or watch with this status will show up here.",
-                actionLabel = "Search titles",
-                onAction = onOpenSearch,
-            )
-            else -> LazyVerticalGrid(
-                columns = GridCells.Fixed(columns),
-                modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(if (formFactor.isTv) 18.dp else 12.dp),
-                verticalArrangement = Arrangement.spacedBy(if (formFactor.isTv) 20.dp else 16.dp),
-                contentPadding = PaddingValues(
-                    start = horizontalPad,
-                    end = horizontalPad,
-                    top = 6.dp,
-                    bottom = if (formFactor.usesLeftRail) 40.dp else SuyoriSpacing.BottomScrollPaddingMobile,
-                ),
-            ) {
-                items(items, key = { it.ref?.canonicalId ?: it.primaryTitle() }) { media ->
-                    PosterCard(
-                        media = media,
-                        onClick = { onOpenDetails(media) },
-                        onLongClick = { editingMedia = media },
-                        showProgressBar = true,
-                        showScoreBadge = true,
-                    )
-                }
-            }
-        }
-    }
+        },
+        onRetry = { localRefresh++ },
+        onOpenDetails = onOpenDetails,
+        onEditMedia = { editingMedia = it },
+        onOpenSearch = onOpenSearch,
+        modifier = modifier,
+    )
 
     if (showConflictsSheet) {
         SyncConflictsSheet(
@@ -336,7 +222,7 @@ fun LibraryScreen(
                     runCatching {
                         withContext(Dispatchers.IO) {
                             profile.client.library.deleteLibraryEntry(
-                                io.suyori.core.DeleteLibraryEntryRequest(profile.profileId, mediaId),
+                                DeleteLibraryEntryRequest(profile.profileId, mediaId),
                             )
                         }
                     }.onSuccess {
@@ -350,5 +236,159 @@ fun LibraryScreen(
             },
             onDismiss = { editingMedia = null },
         )
+    }
+}
+
+@Composable
+internal fun LibraryScreenContent(
+    selectedStatus: WatchStatus,
+    selectedDomain: MediaDomain?,
+    items: List<CanonicalMedia>,
+    conflictCount: Int,
+    pendingOfflineMutations: Int,
+    loading: Boolean,
+    syncing: Boolean,
+    error: String?,
+    onSelectStatus: (WatchStatus) -> Unit,
+    onSelectDomain: (MediaDomain?) -> Unit,
+    onOpenConflicts: () -> Unit,
+    onRetryPending: () -> Unit,
+    onSync: () -> Unit,
+    onRetry: () -> Unit,
+    onOpenDetails: (CanonicalMedia) -> Unit,
+    onEditMedia: (CanonicalMedia) -> Unit,
+    onOpenSearch: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val formFactor = LocalSuyoriFormFactor.current
+    val columns = when (formFactor) {
+        SuyoriFormFactor.PhoneCompact -> 3
+        SuyoriFormFactor.TabletMedium -> 4
+        SuyoriFormFactor.TabletExpanded -> 6
+        SuyoriFormFactor.Tv -> 6
+    }
+    val horizontalPad = if (formFactor.isTv) 32.dp else 16.dp
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .padding(top = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPad),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Library", style = MaterialTheme.typography.headlineSmall, color = SuyoriPalette.TextPrimary)
+                if (conflictCount > 0) {
+                    Row(
+                        modifier = Modifier
+                            .suyoriRingFocus(shape = RoundedCornerShape(SuyoriRadii.Full))
+                            .clip(RoundedCornerShape(SuyoriRadii.Full))
+                            .background(SuyoriBadges.Filler.background)
+                            .border(1.dp, SuyoriBadges.Filler.border, RoundedCornerShape(SuyoriRadii.Full))
+                            .clickable(onClick = onOpenConflicts)
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.WarningAmber,
+                            contentDescription = null,
+                            tint = SuyoriBadges.Filler.foreground,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = "$conflictCount ${if (conflictCount == 1) "conflict" else "conflicts"}",
+                            style = MaterialTheme.typography.labelSmall.tabular(),
+                            color = SuyoriBadges.Filler.foreground,
+                        )
+                    }
+                }
+                if (pendingOfflineMutations > 0) {
+                    Text(
+                        text = "$pendingOfflineMutations waiting to sync",
+                        style = MaterialTheme.typography.bodySmall.tabular(),
+                        color = SuyoriPalette.TextTertiary,
+                        modifier = Modifier.clickable(onClick = onRetryPending),
+                    )
+                }
+            }
+
+            if (syncing) {
+                CircularProgressIndicator(
+                    progress = { 0.72f },
+                    modifier = Modifier.size(22.dp),
+                    strokeWidth = 2.dp,
+                    color = SuyoriPalette.Accent,
+                    trackColor = SuyoriPalette.BorderDefault,
+                )
+            } else {
+                FrostedIconButton(
+                    icon = Icons.Outlined.Sync,
+                    contentDescription = "Sync library",
+                    onClick = onSync,
+                )
+            }
+        }
+
+        FilterPillRow(
+            items = WatchStatus.NATIVE_STATUSES,
+            selected = selectedStatus,
+            labelOf = { it.displayLabel },
+            onSelect = onSelectStatus,
+            contentPadding = PaddingValues(horizontal = horizontalPad),
+        )
+
+        FilterPillRow(
+            items = LIBRARY_DOMAINS.map { it.first },
+            selected = selectedDomain,
+            labelOf = { dom -> LIBRARY_DOMAINS.firstOrNull { it.first == dom }?.second ?: "All" },
+            onSelect = onSelectDomain,
+            contentPadding = PaddingValues(horizontal = horizontalPad),
+        )
+
+        when {
+            error != null && items.isEmpty() -> ErrorRetryState(
+                title = "Couldn't load your library",
+                message = error,
+                onRetry = onRetry,
+            )
+            !loading && items.isEmpty() -> EmptyState(
+                icon = Icons.Outlined.Bookmarks,
+                title = "Nothing in ${selectedStatus.displayLabel}",
+                guidance = "Titles you add or watch with this status will show up here.",
+                actionLabel = "Search titles",
+                onAction = onOpenSearch,
+            )
+            else -> LazyVerticalGrid(
+                columns = GridCells.Fixed(columns),
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(if (formFactor.isTv) 18.dp else 12.dp),
+                verticalArrangement = Arrangement.spacedBy(if (formFactor.isTv) 20.dp else 16.dp),
+                contentPadding = PaddingValues(
+                    start = horizontalPad,
+                    end = horizontalPad,
+                    top = 6.dp,
+                    bottom = if (formFactor.usesLeftRail) 40.dp else SuyoriSpacing.BottomScrollPaddingMobile,
+                ),
+            ) {
+                items(items, key = { it.ref?.canonicalId ?: it.primaryTitle() }) { media ->
+                    PosterCard(
+                        media = media,
+                        onClick = { onOpenDetails(media) },
+                        onLongClick = { onEditMedia(media) },
+                        showProgressBar = true,
+                        showScoreBadge = true,
+                    )
+                }
+            }
+        }
     }
 }

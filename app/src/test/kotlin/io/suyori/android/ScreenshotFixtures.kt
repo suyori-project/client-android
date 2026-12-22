@@ -165,7 +165,10 @@ internal object ScreenshotFixtures {
         RenderedShelf("upcoming", "Recently Updated", "home", degraded = true, items = sampleTitles.reversed()),
     )
 
-    val detailMedia: CanonicalMedia = sampleTitles.first()
+    val detailMedia: CanonicalMedia = media(
+        "frieren", "Beyond the Northern Ridge", 2025,
+        MediaDomain.MEDIA_DOMAIN_ANIME, 28, 2, 9.1f, WatchStatus.WATCH_STATUS_WATCHING,
+    )
 
     val detailEpisodes: List<EpisodeMetadata> = (1..6).map { num ->
         EpisodeMetadata(

@@ -2,17 +2,20 @@ package io.suyori.android.ui.theme
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -20,12 +23,16 @@ import androidx.compose.ui.zIndex
 
 /**
  * Canonical focus treatment for Android TV and keyboard navigation.
- * Renders a 2dp `#F4F4F6` ring separated by a 2dp `#09090B` inner gap plus subtle scale lift.
+ * Draws a 2dp `#F4F4F6` ring with a 2dp `#09090B` inner gap via `drawWithContent` so layout
+ * dimensions never shift on focus change. Tracks `isFocused` strictly (not `hasFocus`) so
+ * focusing an inner action button does not light up its parent card.
  */
 fun Modifier.suyoriFocusable(
-    shape: Shape = RoundedCornerShape(SuyoriRadii.Md),
+    shape: Shape? = null,
+    cornerRadius: Dp = SuyoriRadii.Md,
     scaleOnFocus: Float = 1.04f,
     ringPadding: Dp = SuyoriSpacing.TvFocusRingOffset,
+    drawOutward: Boolean = false,
     onFocused: ((Boolean) -> Unit)? = null,
 ): Modifier = composed {
     var focused by remember { mutableStateOf(false) }
@@ -41,24 +48,63 @@ fun Modifier.suyoriFocusable(
             scaleY = scale
         }
         .onFocusChanged {
-            focused = it.isFocused || it.hasFocus
+            focused = it.isFocused
             onFocused?.invoke(focused)
         }
-        .then(
+        .drawWithContent {
+            drawContent()
             if (focused) {
-                Modifier
-                    .border(SuyoriSpacing.TvFocusRingWidth, SuyoriPalette.FocusRing, shape)
-                    .padding(ringPadding)
-                    .border(1.dp, SuyoriPalette.FocusRingOffset, shape)
-            } else {
-                Modifier
-            },
-        )
+                val outerStroke = SuyoriSpacing.TvFocusRingWidth.toPx()
+                val gap = ringPadding.toPx()
+                val cornerPx = resolveCornerPx(shape, cornerRadius.toPx(), size, layoutDirection, this)
+                if (drawOutward) {
+                    val gapCenter = gap / 2f
+                    val ringCenter = gap + outerStroke / 2f
+                    drawRoundRect(
+                        color = SuyoriPalette.FocusRingOffset,
+                        topLeft = Offset(-gapCenter, -gapCenter),
+                        size = Size(size.width + gap, size.height + gap),
+                        cornerRadius = CornerRadius(cornerPx + gapCenter),
+                        style = Stroke(width = gap),
+                    )
+                    drawRoundRect(
+                        color = SuyoriPalette.FocusRing,
+                        topLeft = Offset(-ringCenter, -ringCenter),
+                        size = Size(size.width + 2f * ringCenter, size.height + 2f * ringCenter),
+                        cornerRadius = CornerRadius(cornerPx + ringCenter),
+                        style = Stroke(width = outerStroke),
+                    )
+                } else {
+                    val inset = outerStroke / 2f
+                    drawRoundRect(
+                        color = SuyoriPalette.FocusRingOffset,
+                        topLeft = Offset(inset + gap / 2f, inset + gap / 2f),
+                        size = Size(
+                            (size.width - outerStroke - gap).coerceAtLeast(0f),
+                            (size.height - outerStroke - gap).coerceAtLeast(0f),
+                        ),
+                        cornerRadius = CornerRadius((cornerPx - gap / 2f).coerceAtLeast(0f)),
+                        style = Stroke(width = gap),
+                    )
+                    drawRoundRect(
+                        color = SuyoriPalette.FocusRing,
+                        topLeft = Offset(inset, inset),
+                        size = Size(
+                            (size.width - outerStroke).coerceAtLeast(0f),
+                            (size.height - outerStroke).coerceAtLeast(0f),
+                        ),
+                        cornerRadius = CornerRadius(cornerPx),
+                        style = Stroke(width = outerStroke),
+                    )
+                }
+            }
+        }
 }
 
-/** Lighter focus ring without inner padding shift, suited for pill buttons, chips, and rail items. */
+/** Lighter focus ring without inner gap, suited for pill buttons, chips, and rail items. */
 fun Modifier.suyoriRingFocus(
-    shape: Shape = RoundedCornerShape(SuyoriRadii.Full),
+    shape: Shape? = null,
+    cornerRadius: Dp = SuyoriRadii.Full,
     scaleOnFocus: Float = 1.02f,
     onFocused: ((Boolean) -> Unit)? = null,
 ): Modifier = composed {
@@ -75,14 +121,40 @@ fun Modifier.suyoriRingFocus(
             scaleY = scale
         }
         .onFocusChanged {
-            focused = it.isFocused || it.hasFocus
+            focused = it.isFocused
             onFocused?.invoke(focused)
         }
-        .then(
+        .drawWithContent {
+            drawContent()
             if (focused) {
-                Modifier.border(SuyoriSpacing.TvFocusRingWidth, SuyoriPalette.FocusRing, shape)
-            } else {
-                Modifier
-            },
-        )
+                val stroke = SuyoriSpacing.TvFocusRingWidth.toPx()
+                val inset = stroke / 2f
+                val cornerPx = resolveCornerPx(shape, cornerRadius.toPx(), size, layoutDirection, this)
+                drawRoundRect(
+                    color = SuyoriPalette.FocusRing,
+                    topLeft = Offset(inset, inset),
+                    size = Size(
+                        (size.width - stroke).coerceAtLeast(0f),
+                        (size.height - stroke).coerceAtLeast(0f),
+                    ),
+                    cornerRadius = CornerRadius(cornerPx),
+                    style = Stroke(width = stroke),
+                )
+            }
+        }
+}
+
+private fun resolveCornerPx(
+    shape: Shape?,
+    fallback: Float,
+    size: Size,
+    layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+    density: androidx.compose.ui.unit.Density,
+): Float {
+    val outline = shape?.createOutline(size, layoutDirection, density) ?: return fallback
+    return when (outline) {
+        is Outline.Rounded -> outline.roundRect.topLeftCornerRadius.x
+        is Outline.Rectangle -> 0f
+        is Outline.Generic -> size.minDimension / 2f
+    }
 }

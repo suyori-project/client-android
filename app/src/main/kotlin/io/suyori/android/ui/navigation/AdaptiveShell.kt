@@ -165,7 +165,7 @@ private fun LeftIconRail(
                 modifier = Modifier
                     .width(SuyoriSpacing.RailExpandedWidth)
                     .fillMaxHeight()
-                    .background(Color(0xEB121216))
+                    .background(SuyoriPalette.RailOverlay)
                     .border(1.dp, SuyoriPalette.BorderSubtle),
             )
         }
@@ -174,7 +174,7 @@ private fun LeftIconRail(
             modifier = Modifier
                 .width(if (expanded) SuyoriSpacing.RailExpandedWidth else SuyoriSpacing.RailWidth)
                 .fillMaxHeight()
-                .background(if (expanded) Color(0x0009090B) else SuyoriPalette.CanvasSubtle)
+                .background(if (expanded) SuyoriPalette.Transparent else SuyoriPalette.CanvasSubtle)
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .padding(vertical = 20.dp, horizontal = 8.dp)

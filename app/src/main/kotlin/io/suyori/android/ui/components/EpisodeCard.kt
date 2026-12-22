@@ -76,7 +76,7 @@ fun EpisodeCard(
         runtimeMin?.let { "${it}m" },
     ).joinToString(" · ")
     val containerBg = if (isNextUnwatched) SuyoriPalette.SurfaceInteractive else SuyoriPalette.SurfaceElevated
-    val borderColor = if (isNextUnwatched) SuyoriPalette.BorderDefault else SuyoriPalette.BorderSubtle
+    val borderColor = if (isNextUnwatched) SuyoriPalette.BorderStrong else SuyoriPalette.BorderSubtle
 
     Row(
         modifier = modifier
@@ -133,11 +133,11 @@ fun EpisodeCard(
             if (isNextUnwatched && !watched) {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .background(SuyoriPalette.CardProgressFill),
-                )
+                        .align(Alignment.TopStart)
+                        .padding(5.dp),
+                ) {
+                    SemanticBadge(text = "Up next", style = SuyoriBadges.DualAudio)
+                }
             }
         }
 

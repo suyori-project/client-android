@@ -58,14 +58,16 @@ fun ContinueWatchingCard(
     val watched = entry?.progressCount ?: 0
     val total = media.metadata?.totalEpisodes
     val nextEpisode = watched + 1
+    val isMovie = domain == MediaDomain.MEDIA_DOMAIN_MOVIE
     val fraction = if (total != null && total > 0 && watched > 0) {
         (watched.toFloat() / total.toFloat()).coerceIn(0f, 1f)
     } else {
-        0.18f
+        0f
     }
     val remainingLabel = when {
-        total != null && total > watched -> "${total - watched} left"
-        media.metadata?.runtimeSeconds != null && media.metadata!!.runtimeSeconds!! > 0 ->
+        isMovie -> media.metadata?.runtimeSeconds?.takeIf { it > 0 }?.let { "${it / 60}m" }
+        total != null && total > watched -> "${total - watched} ep left"
+        media.metadata?.runtimeSeconds?.takeIf { it > 0 } != null ->
             "${media.metadata!!.runtimeSeconds!! / 60}m"
         else -> null
     }
@@ -114,19 +116,21 @@ fun ContinueWatchingCard(
                     modifier = Modifier.size(22.dp),
                 )
             }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .background(SuyoriPalette.ProgressTrack),
-            ) {
+            if (fraction > 0f) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(fraction)
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
                         .height(3.dp)
-                        .background(SuyoriPalette.CardProgressFill),
-                )
+                        .background(SuyoriPalette.ProgressTrack),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(fraction)
+                            .height(3.dp)
+                            .background(SuyoriPalette.CardProgressFill),
+                    )
+                }
             }
         }
 

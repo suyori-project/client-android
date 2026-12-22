@@ -32,6 +32,7 @@ import io.suyori.android.ui.components.PosterArtwork
 import io.suyori.android.ui.theme.SuyoriPalette
 import io.suyori.android.ui.theme.SuyoriRadii
 import io.suyori.android.ui.theme.SuyoriSpacing
+import io.suyori.android.ui.theme.suyoriRingFocus
 import io.suyori.android.ui.theme.tabular
 import io.suyori.android.ui.theme.watchStatusColor
 import io.suyori.core.MediaDomain
@@ -61,6 +62,7 @@ fun ScheduleMobileAgenda(
                 val dayLabel = day.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()).take(3)
                 Column(
                     modifier = Modifier
+                        .suyoriRingFocus(shape = RoundedCornerShape(SuyoriRadii.Md))
                         .clip(RoundedCornerShape(SuyoriRadii.Md))
                         .background(if (isSelected && !isToday) SuyoriPalette.SurfaceInteractive else SuyoriPalette.CanvasBase)
                         .clickable { onSelectDay(index) }
@@ -124,6 +126,8 @@ fun ScheduleMobileAgenda(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .suyoriRingFocus(shape = RoundedCornerShape(SuyoriRadii.Sm), scaleOnFocus = 1.01f)
+                            .clip(RoundedCornerShape(SuyoriRadii.Sm))
                             .clickable { onOpenDetails(mediaId) }
                             .padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,

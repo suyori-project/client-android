@@ -41,6 +41,8 @@ internal class StreamPickerState(
     val episodes: List<EpisodeMetadata>,
     val options: List<RankedStreamOption>,
     val loading: Boolean,
+    val savedPositionSeconds: Double = 0.0,
+    val activeOptionId: String? = null,
 )
 
 internal data class AcquireUiState(
@@ -85,9 +87,13 @@ internal class PlaybackController(
         episode: EpisodeRef?,
         episodes: List<EpisodeMetadata> = emptyList(),
         bypassCache: Boolean = false,
+        savedPositionSeconds: Double = 0.0,
+        activeOptionId: String? = null,
     ) {
         val mediaId = media.ref?.canonicalId ?: return
-        setStreamPicker(StreamPickerState(media, episode, episodes, emptyList(), loading = true))
+        setStreamPicker(
+            StreamPickerState(media, episode, episodes, emptyList(), loading = true, savedPositionSeconds, activeOptionId),
+        )
         scope.launch {
             runCatching {
                 withContext(Dispatchers.IO) {
@@ -102,9 +108,13 @@ internal class PlaybackController(
                     ).options
                 }
             }.onSuccess { opts ->
-                setStreamPicker(StreamPickerState(media, episode, episodes, opts, loading = false))
+                setStreamPicker(
+                    StreamPickerState(media, episode, episodes, opts, loading = false, savedPositionSeconds, activeOptionId),
+                )
             }.onFailure {
-                setStreamPicker(StreamPickerState(media, episode, episodes, emptyList(), loading = false))
+                setStreamPicker(
+                    StreamPickerState(media, episode, episodes, emptyList(), loading = false, savedPositionSeconds, activeOptionId),
+                )
                 onToast("Couldn't load available versions")
             }
         }
@@ -118,6 +128,7 @@ internal class PlaybackController(
         acquireUncached: Boolean = false,
         initialSeekSeconds: Double = 0.0,
         excludedIds: MutableList<String> = mutableListOf(),
+        onNaturalEnd: (() -> Unit)? = null,
     ) {
         val mediaId = media.ref?.canonicalId ?: return
         val episodeId = episode?.canonicalEpisodeId
@@ -161,6 +172,7 @@ internal class PlaybackController(
                         resolved = result,
                         initialSeekSeconds = initialSeekSeconds,
                         onFailover = { reason -> handleFailover(target, media, episode, episodes, reason) },
+                        onEnded = onNaturalEnd,
                         onFinish = onReleasePlayer,
                     )
                     setActivePlayer(ActivePlayerState(engine, media, episode, episodes, excludedIds))

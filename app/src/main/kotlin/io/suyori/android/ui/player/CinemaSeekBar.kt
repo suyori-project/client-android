@@ -1,14 +1,17 @@
 package io.suyori.android.ui.player
 
+import android.view.KeyEvent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -18,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -30,28 +34,35 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import io.suyori.android.ui.components.StillArtwork
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.toBitmap
 import io.suyori.android.ui.theme.LocalSuyoriFormFactor
 import io.suyori.android.ui.theme.SuyoriPalette
 import io.suyori.android.ui.theme.SuyoriRadii
 import io.suyori.android.ui.theme.tabular
 import io.suyori.core.ChapterMark
-import io.suyori.core.MediaDomain
 import io.suyori.core.MediaSegment
 import io.suyori.core.MediaSegmentKind
 import io.suyori.core.TrickplaySheet
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 /**
  * Precision Cinema timeline featuring buffered range, AniSkip intro/outro markers,
- * chapter diamond ticks, and floating Trickplay preview card while scrubbing.
+ * chapter diamond ticks, TV D-pad focus & scrubbing, and cropped Trickplay tile preview.
  */
 @Composable
 fun CinemaSeekBar(
@@ -68,6 +79,7 @@ fun CinemaSeekBar(
 ) {
     val formFactor = LocalSuyoriFormFactor.current
     var scrubbing by remember { mutableStateOf(false) }
+    var dpadScrubVisible by remember { mutableStateOf(false) }
     var scrubFraction by remember { mutableFloatStateOf(0f) }
     var focused by remember { mutableStateOf(false) }
 
@@ -87,31 +99,49 @@ fun CinemaSeekBar(
     val previewSeconds = activeFraction * safeDuration
     val density = LocalDensity.current
 
+    LaunchedEffect(dpadScrubVisible, position) {
+        if (dpadScrubVisible) {
+            delay(1500)
+            dpadScrubVisible = false
+        }
+    }
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .onFocusChanged { focused = it.isFocused },
+            .onFocusChanged { focused = it.isFocused }
+            .focusable(enabled = enabled && safeDuration > 0.0)
+            .onPreviewKeyEvent { event ->
+                if (!enabled || safeDuration <= 0.0 || event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) {
+                    return@onPreviewKeyEvent false
+                }
+                when (event.nativeKeyEvent.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        dpadScrubVisible = true
+                        onSeek((position - 10.0).coerceAtLeast(0.0))
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        dpadScrubVisible = true
+                        onSeek((position + 10.0).coerceAtMost(safeDuration))
+                        true
+                    }
+                    else -> false
+                }
+            },
     ) {
         val trackWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
         val previewWidth = if (formFactor.isTv) 208.dp else if (formFactor.isCompactPhone) 144.dp else 176.dp
         val previewWidthPx = with(density) { previewWidth.toPx() }
 
-        // Floating Trickplay preview card shown during active scrubbing
-        if (scrubbing && safeDuration > 0.0) {
+        if ((scrubbing || dpadScrubVisible) && safeDuration > 0.0) {
             val rawX = activeFraction * trackWidthPx - previewWidthPx / 2f
             val clampedX = rawX.coerceIn(0f, (trackWidthPx - previewWidthPx).coerceAtLeast(0f))
             val chapterTitle = chapters.lastOrNull { it.startSeconds <= previewSeconds }?.title
-            val spriteUrl = trickplay?.let { sheet ->
-                if (sheet.intervalSeconds > 0 && sheet.spriteUrls.isNotEmpty()) {
-                    val tileIdx = (previewSeconds / sheet.intervalSeconds).toInt()
-                    val perSheet = (sheet.columns * sheet.rows).coerceAtLeast(1)
-                    sheet.spriteUrls.getOrNull(tileIdx / perSheet)
-                } else null
-            }
 
             Column(
                 modifier = Modifier
-                    .offset { IntOffset(clampedX.roundToInt(), with(density) { (-118).dp.roundToPx() }) }
+                    .offset { IntOffset(clampedX.roundToInt(), with(density) { (-126).dp.roundToPx() }) }
                     .width(previewWidth)
                     .clip(RoundedCornerShape(SuyoriRadii.Sm))
                     .background(SuyoriPalette.SurfaceFrosted)
@@ -120,12 +150,11 @@ fun CinemaSeekBar(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                if (spriteUrl != null) {
-                    StillArtwork(
-                        url = spriteUrl,
-                        contentDescription = null,
-                        domain = MediaDomain.MEDIA_DOMAIN_MOVIE,
-                        modifier = Modifier.fillMaxWidth(),
+                if (trickplay != null) {
+                    TrickplayTilePreview(
+                        trickplay = trickplay,
+                        seconds = previewSeconds,
+                        modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(SuyoriRadii.Xs)),
                     )
                 }
                 Text(
@@ -190,71 +219,36 @@ fun CinemaSeekBar(
                 val top = cy - trackHeight / 2f
                 val radius = CornerRadius(trackHeight / 2f, trackHeight / 2f)
 
-                // Base track
-                drawRoundRect(
-                    color = SuyoriPalette.ProgressTrack,
-                    topLeft = Offset(0f, top),
-                    size = Size(size.width, trackHeight),
-                    cornerRadius = radius,
-                )
-
-                // Buffered track
+                drawRoundRect(SuyoriPalette.ProgressTrack, Offset(0f, top), Size(size.width, trackHeight), radius)
                 if (bufferFraction > 0f) {
-                    drawRoundRect(
-                        color = SuyoriPalette.ProgressBuffer,
-                        topLeft = Offset(0f, top),
-                        size = Size(size.width * bufferFraction, trackHeight),
-                        cornerRadius = radius,
-                    )
+                    drawRoundRect(SuyoriPalette.ProgressBuffer, Offset(0f, top), Size(size.width * bufferFraction, trackHeight), radius)
                 }
-
-                // AniSkip segments (Intro / Outro / Recap)
                 if (safeDuration > 0.0) {
                     segments.forEach { seg ->
                         if (seg.kind != MediaSegmentKind.MEDIA_SEGMENT_KIND_UNSPECIFIED) {
                             val sx = ((seg.startSeconds / safeDuration).coerceIn(0.0, 1.0) * size.width).toFloat()
                             val ex = ((seg.endSeconds / safeDuration).coerceIn(0.0, 1.0) * size.width).toFloat()
                             if (ex > sx) {
-                                drawRoundRect(
-                                    color = SuyoriPalette.SkipSegment.copy(alpha = 0.85f),
-                                    topLeft = Offset(sx, top),
-                                    size = Size(ex - sx, trackHeight),
-                                    cornerRadius = radius,
-                                )
+                                drawRoundRect(SuyoriPalette.SkipSegment.copy(alpha = 0.85f), Offset(sx, top), Size(ex - sx, trackHeight), radius)
                             }
                         }
                     }
                 }
-
-                // Played fill
                 if (activeFraction > 0f) {
-                    drawRoundRect(
-                        color = SuyoriPalette.ProgressFill,
-                        topLeft = Offset(0f, top),
-                        size = Size(size.width * activeFraction, trackHeight),
-                        cornerRadius = radius,
-                    )
+                    drawRoundRect(SuyoriPalette.ProgressFill, Offset(0f, top), Size(size.width * activeFraction, trackHeight), radius)
                 }
-
-                // Chapter diamond ticks
                 if (safeDuration > 0.0) {
                     val d = 3.5.dp.toPx()
                     chapters.forEach { ch ->
                         if (ch.startSeconds > 1.0 && ch.startSeconds < safeDuration) {
                             val x = ((ch.startSeconds / safeDuration) * size.width).toFloat()
                             val diamond = Path().apply {
-                                moveTo(x, cy - d)
-                                lineTo(x + d, cy)
-                                lineTo(x, cy + d)
-                                lineTo(x - d, cy)
-                                close()
+                                moveTo(x, cy - d); lineTo(x + d, cy); lineTo(x, cy + d); lineTo(x - d, cy); close()
                             }
-                            drawPath(diamond, color = Color(0xCCFFFFFF))
+                            drawPath(diamond, color = SuyoriPalette.ChapterTick)
                         }
                     }
                 }
-
-                // Thumb
                 val thumbRadius = if (scrubbing || focused) 8.dp.toPx() else 5.5.dp.toPx()
                 val tx = (size.width * activeFraction).coerceIn(thumbRadius, (size.width - thumbRadius).coerceAtLeast(thumbRadius))
                 if (focused) {
@@ -263,6 +257,52 @@ fun CinemaSeekBar(
                 drawCircle(color = SuyoriPalette.ProgressFill, radius = thumbRadius, center = Offset(tx, cy))
             }
         }
+    }
+}
+
+/** Crops and renders the exact `(col, row)` sprite tile for [seconds]. */
+@Composable
+private fun TrickplayTilePreview(
+    trickplay: TrickplaySheet,
+    seconds: Double,
+    modifier: Modifier = Modifier,
+) {
+    if (trickplay.intervalSeconds <= 0 || trickplay.columns <= 0 || trickplay.rows <= 0 || trickplay.spriteUrls.isEmpty()) {
+        return
+    }
+    val tileIdx = (seconds / trickplay.intervalSeconds).toInt().coerceAtLeast(0)
+    val perSheet = trickplay.columns * trickplay.rows
+    val spriteUrl = trickplay.spriteUrls.getOrNull(tileIdx / perSheet) ?: return
+    val localIdx = tileIdx % perSheet
+    val col = localIdx % trickplay.columns
+    val row = localIdx / trickplay.columns
+
+    val context = LocalContext.current
+    var spriteBitmap by remember(spriteUrl) { mutableStateOf<ImageBitmap?>(null) }
+
+    LaunchedEffect(spriteUrl) {
+        val loader = SingletonImageLoader.get(context)
+        val result = loader.execute(ImageRequest.Builder(context).data(spriteUrl).build())
+        if (result is SuccessResult) {
+            spriteBitmap = result.image.toBitmap().asImageBitmap()
+        }
+    }
+
+    val bmp = spriteBitmap ?: return
+    Canvas(modifier = modifier.background(SuyoriPalette.ArtworkFallback)) {
+        val srcW = if (trickplay.tileWidth > 0) trickplay.tileWidth else (bmp.width / trickplay.columns)
+        val srcH = if (trickplay.tileHeight > 0) trickplay.tileHeight else (bmp.height / trickplay.rows)
+        val srcX = (col * srcW).coerceIn(0, (bmp.width - 1).coerceAtLeast(0))
+        val srcY = (row * srcH).coerceIn(0, (bmp.height - 1).coerceAtLeast(0))
+        val clampedW = srcW.coerceAtMost(bmp.width - srcX).coerceAtLeast(1)
+        val clampedH = srcH.coerceAtMost(bmp.height - srcY).coerceAtLeast(1)
+        drawImage(
+            image = bmp,
+            srcOffset = IntOffset(srcX, srcY),
+            srcSize = IntSize(clampedW, clampedH),
+            dstOffset = IntOffset.Zero,
+            dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+        )
     }
 }
 

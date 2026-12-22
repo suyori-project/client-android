@@ -26,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -188,7 +187,7 @@ fun HeroSpotlight(
                                         .size(width = if (active) 18.dp else 6.dp, height = 6.dp)
                                         .suyoriRingFocus(shape = CircleShape, scaleOnFocus = 1.2f)
                                         .clip(CircleShape)
-                                        .background(if (active) SuyoriPalette.TextPrimary else Color(0x55FFFFFF))
+                                        .background(if (active) SuyoriPalette.TextPrimary else SuyoriPalette.PagerInactive)
                                         .clickable { onSelectIndex(idx) },
                                 )
                             }
