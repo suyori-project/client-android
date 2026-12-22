@@ -75,7 +75,7 @@ class PlaybackTest {
         server.close()
     }
 
-    private fun runWithWatchdog(name: String, timeoutSeconds: Long = 30, block: () -> Unit) {
+    private fun runWithWatchdog(name: String, timeoutSeconds: Long = 20, block: () -> Unit) {
         val testThread = Thread.currentThread()
         val done = AtomicBoolean(false)
         val diag = AtomicReference<String?>(null)
@@ -85,15 +85,18 @@ class PlaybackTest {
                 try { Thread.sleep(250) } catch (_: InterruptedException) { return@Thread }
             }
             if (!done.get()) {
-                val testStack = testThread.stackTrace
-                    .filter { it.className.startsWith("io.suyori.") || it.className.startsWith("androidx.compose.ui.test.") }
-                    .take(8)
+                val suFrames = testThread.stackTrace
+                    .filter { it.className.startsWith("io.suyori.") }
+                    .take(6)
                     .joinToString(" <- ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
-                val mainStack = Looper.getMainLooper().thread.stackTrace.take(8)
+                val uiFrames = testThread.stackTrace
+                    .filter { it.className.startsWith("androidx.compose.ui.test.") }
+                    .take(10)
                     .joinToString(" <- ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
+                val idlingInfo = inspectIdling()
                 val queueInfo = inspectMainQueue()
                 val calls = server.requests.map { it.substringAfterLast('/') }.groupingBy { it }.eachCount()
-                diag.set("$name hung >${timeoutSeconds}s at stage=$stage calls=$calls | caller=[$testStack] | queue=[$queueInfo] | main=[$mainStack]")
+                diag.set("$name hung >${timeoutSeconds}s at stage=$stage calls=$calls | suyori=[$suFrames] | test=[$uiFrames] | idling=[$idlingInfo] | queue=[$queueInfo]")
                 testThread.interrupt()
             }
         }.apply { isDaemon = true; start() }
@@ -109,6 +112,23 @@ class PlaybackTest {
         diag.get()?.let { throw AssertionError(it) }
     }
 
+    private fun inspectIdling(): String = runCatching {
+        val regCls = Class.forName("androidx.test.espresso.IdlingRegistry")
+        val reg = regCls.getMethod("getInstance").invoke(null)
+        val resources = regCls.getMethod("getResources").invoke(reg) as Collection<*>
+        resources.joinToString("; ") { r ->
+            if (r == null) return@joinToString "null"
+            val name = runCatching { r.javaClass.getMethod("getName").invoke(r)?.toString() }.getOrDefault(r.javaClass.simpleName)
+            val extra = runCatching {
+                val f = r.javaClass.getDeclaredField("registry").apply { isAccessible = true }.get(r)
+                val m = f.javaClass.declaredMethods.first { it.name.startsWith("getDiagnosticMessageIfBusy") }
+                m.isAccessible = true
+                m.invoke(f)?.toString()?.replace('\n', ' ')
+            }.getOrElse { "diagErr:${it.javaClass.simpleName}:${it.message}" }
+            "$name:diag=$extra"
+        }
+    }.getOrElse { "err:${it.javaClass.simpleName}:${it.message}" }
+
     private fun inspectMainQueue(): String = runCatching {
         val q = Looper.getMainLooper().queue
         val fMsg = MessageQueue::class.java.getDeclaredField("mMessages").apply { isAccessible = true }
@@ -118,15 +138,24 @@ class PlaybackTest {
         val parts = mutableListOf<String>()
         var m = fMsg.get(q) as? Message
         var count = 0
-        while (m != null && count < 6) {
+        while (m != null && count < 4) {
             val dt = (fWhen.getLong(m) - now)
             val tgt = m.target?.javaClass?.name?.substringAfterLast('.') ?: "BARRIER"
-            val cb = m.callback?.javaClass?.name?.substringAfterLast('.') ?: "what=${m.what}"
-            parts += "$tgt/$cb@${dt}ms"
+            val cb = m.callback
+            val cbInfo = if (cb != null) {
+                val fields = runCatching {
+                    cb.javaClass.declaredFields.mapNotNull { f ->
+                        f.isAccessible = true
+                        f.get(cb)?.toString()?.take(100)
+                    }.joinToString(",")
+                }.getOrDefault("")
+                "${cb.javaClass.name.substringAfterLast('.')}[$fields]"
+            } else "what=${m.what}"
+            parts += "$tgt/$cbInfo@${dt}ms"
             m = fNext.get(m) as? Message
             count++
         }
-        parts.joinToString(", ")
+        parts.joinToString(" | ")
     }.getOrElse { "err:${it.javaClass.simpleName}" }
 
     private fun clearSavedServer() {
