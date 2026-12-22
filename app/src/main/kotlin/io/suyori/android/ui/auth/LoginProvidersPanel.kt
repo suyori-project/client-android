@@ -84,6 +84,7 @@ internal fun LoginProvidersPanel(
                 }
                 if (provider.supportsDeviceFlow) {
                     TextButton(
+                        enabled = !busy,
                         onClick = { onStartDeviceFlow(provider) },
                         modifier = Modifier.align(Alignment.CenterHorizontally),
                     ) {

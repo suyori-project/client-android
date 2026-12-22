@@ -34,6 +34,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.requestFocus
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.media3.ui.PlayerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -84,10 +86,24 @@ class PlaybackTest {
         }
     }
 
+    private fun awaitKeyboardHidden() {
+        await("keyboard dismissed") {
+            ui.runOnUiThread {
+                val window = ui.activity.window
+                val insets = ViewCompat.getRootWindowInsets(window.decorView)
+                window.decorView.hasWindowFocus() && insets?.isVisible(WindowInsetsCompat.Type.ime()) != true
+            }
+        }
+    }
+
     private fun signIn(tv: Boolean = false) {
         ui.onNode(hasSetTextAction()).performTextInput(server.url)
         tap("Continue")
         if (!tv) {
+            await("device code option") {
+                ui.onAllNodesWithText("Use a code instead").fetchSemanticsNodes().isNotEmpty()
+            }
+            awaitKeyboardHidden()
             tap("Use a code instead")
         }
         // Device code panel polls automatically.

@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -90,9 +91,9 @@ fun LoginScreen(
     onSignIn: (ProfileSync, Profile, List<Profile>) -> Unit,
 ) {
     val context = LocalContext.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
-
     var serverAddress by remember { mutableStateOf(prefs.getString(KEY_SERVER_ADDRESS, "").orEmpty()) }
     var editingServer by remember { mutableStateOf(serverAddress.isBlank()) }
     var autoConnectAttempted by remember { mutableStateOf(false) }
@@ -157,6 +158,7 @@ fun LoginScreen(
         clearAttempt()
         val trimmed = address.trim()
         if (trimmed.isBlank()) return
+        keyboard?.hide()
         val generation = ++connectGeneration
         runTask {
             val server = SuyoriConnectClient(trimmed)
@@ -370,17 +372,11 @@ fun LoginScreen(
                                     val url = trustedHttpUrl(begin.authorizationUrl)
                                     pendingOidc = PendingOidc(provider.pluginId, begin.state, pair)
                                     val colors = CustomTabColorSchemeParams.Builder()
-                                        .setToolbarColor(SuyoriPalette.CanvasBase.toArgb())
-                                        .build()
-                                    CustomTabsIntent.Builder()
-                                        .setDefaultColorSchemeParams(colors)
-                                        .setShowTitle(true)
-                                        .build()
-                                        .launchUrl(context, url.toUri())
+                                        .setToolbarColor(SuyoriPalette.CanvasBase.toArgb()).build()
+                                    CustomTabsIntent.Builder().setDefaultColorSchemeParams(colors).setShowTitle(true)
+                                        .build().launchUrl(context, url.toUri())
                                 } catch (error: Throwable) {
-                                    pendingOidc = null
-                                    pair.close()
-                                    throw error
+                                    pendingOidc = null; pair.close(); throw error
                                 }
                             }
                         },
@@ -389,9 +385,7 @@ fun LoginScreen(
                 }
             }
 
-            if (busy) {
-                SuyoriSpinner(size = 20.dp)
-            }
+            if (busy) SuyoriSpinner(size = 20.dp)
             errorMessage?.let { msg ->
                 Text(text = msg, style = MaterialTheme.typography.bodyMedium, color = SuyoriPalette.Error)
             }
