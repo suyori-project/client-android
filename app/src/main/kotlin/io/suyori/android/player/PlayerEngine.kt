@@ -18,18 +18,25 @@ import io.suyori.android.session.Target
 import io.suyori.core.MediaSegment
 import io.suyori.core.MediaSegmentKind
 import io.suyori.core.PlaybackCoverage
+import io.suyori.core.PlaybackFailureReason
 import io.suyori.core.ResolvePlaybackResponse
 import io.suyori.core.SyncAction
 
 data class PlayerSnapshot(
     val playWhenReady: Boolean = false,
     val position: Double = 0.0,
+    val bufferedPosition: Double = 0.0,
     val duration: Double = 0.0,
+    val playbackSpeed: Float = 1.0f,
     val skip: MediaSegment? = null,
     val captions: List<Caption> = emptyList(),
+    val audioTracks: List<AudioTrackOption> = emptyList(),
+    val videoFormatLabel: String = "",
+    val audioFormatLabel: String = "",
 )
 
 data class Caption(val label: String, val group: Tracks.Group, val index: Int, val selected: Boolean)
+data class AudioTrackOption(val label: String, val group: Tracks.Group, val index: Int, val selected: Boolean)
 
 /** One real decoder, video surface and progress lifetime per ResolvePlayback result. Main thread only. */
 @OptIn(UnstableApi::class)
@@ -38,6 +45,8 @@ class PlayerEngine(
     val profile: ProfileSync,
     val target: Target,
     val resolved: ResolvePlaybackResponse,
+    val initialSeekSeconds: Double = 0.0,
+    private val onFailover: ((PlaybackFailureReason) -> Boolean)? = null,
     private val onFinish: (String?) -> Unit,
 ) : Player.Listener {
     private val stream = requireNotNull(resolved.primaryStream)
@@ -68,6 +77,9 @@ class PlayerEngine(
         started = true
         player.addListener(this)
         player.setMediaItem(media.item)
+        if (initialSeekSeconds > 1.0) {
+            player.seekTo((initialSeekSeconds * 1000).toLong())
+        }
         player.prepare()
         player.play()
     }
@@ -100,7 +112,19 @@ class PlayerEngine(
     }
 
     override fun onPlayerError(error: PlaybackException) {
-        if (!released) onFinish("Playback stopped (${error.errorCodeName}).")
+        if (released) return
+        val reason = when (error.errorCode) {
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+            PlaybackException.ERROR_CODE_TIMEOUT -> PlaybackFailureReason.PLAYBACK_FAILURE_REASON_TIMEOUT
+            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+            PlaybackException.ERROR_CODE_DECODING_FAILED,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> PlaybackFailureReason.PLAYBACK_FAILURE_REASON_DECODE
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED -> PlaybackFailureReason.PLAYBACK_FAILURE_REASON_UNSUPPORTED
+            else -> PlaybackFailureReason.PLAYBACK_FAILURE_REASON_TRANSPORT
+        }
+        if (onFailover?.invoke(reason) == true) return
+        onFinish("Playback stopped (${error.errorCodeName}).")
     }
 
     private fun recordCoverage() {
@@ -116,16 +140,71 @@ class PlayerEngine(
         recordCoverage()
         if (player.isPlaying && SystemClock.elapsedRealtime() - lastReport >= 5_000) report()
         val position = player.currentPosition.coerceAtLeast(0) / 1000.0
+        val buffered = player.bufferedPosition.coerceAtLeast(0) / 1000.0
         return PlayerSnapshot(
             playWhenReady = player.playWhenReady,
             position = position,
+            bufferedPosition = buffered,
             duration = player.duration.coerceAtLeast(0) / 1000.0,
+            playbackSpeed = player.playbackParameters.speed,
             skip = resolved.segments.firstOrNull {
                 it.kind != MediaSegmentKind.MEDIA_SEGMENT_KIND_UNSPECIFIED &&
                     it.startSeconds <= position && position < it.endSeconds
             },
             captions = captions(),
+            audioTracks = audioTracks(),
+            videoFormatLabel = videoFormatLabel(),
+            audioFormatLabel = audioFormatLabel(),
         )
+    }
+
+    private fun audioTracks(): List<AudioTrackOption> =
+        player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }.flatMap { group ->
+            (0 until group.length).filter(group::isTrackSupported).map { index ->
+                val format = group.getTrackFormat(index)
+                val base = format.label?.takeIf { it.isNotBlank() }
+                    ?: format.language?.uppercase()
+                    ?: "Audio ${index + 1}"
+                val channels = when (format.channelCount) {
+                    8 -> "7.1"
+                    6 -> "5.1"
+                    2 -> "Stereo"
+                    1 -> "Mono"
+                    else -> null
+                }
+                val codec = format.sampleMimeType?.substringAfter('/')?.uppercase()
+                val label = listOfNotNull(base, codec, channels).joinToString(" · ")
+                AudioTrackOption(label, group, index, group.isTrackSelected(index))
+            }
+        }
+
+    fun selectAudioTrack(track: AudioTrackOption) {
+        val builder = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            .setOverrideForType(TrackSelectionOverride(track.group.mediaTrackGroup, track.index))
+        player.trackSelectionParameters = builder.build()
+    }
+
+    fun setSpeed(speed: Float) {
+        player.setPlaybackSpeed(speed.coerceIn(0.5f, 2.0f))
+        together.publish()
+    }
+
+    private fun videoFormatLabel(): String {
+        val f = player.videoFormat ?: return ""
+        val codec = f.sampleMimeType?.substringAfter('/')?.uppercase() ?: stream.videoCodec.uppercase()
+        val dims = if (f.width > 0 && f.height > 0) "${f.width}×${f.height}" else ""
+        val hdr = stream.hdrProfile.takeIf { it.name != "HDR_PROFILE_UNSPECIFIED" && it.name != "HDR_PROFILE_SDR" }
+            ?.name?.removePrefix("HDR_PROFILE_")?.replace('_', ' ') ?: ""
+        return listOf(codec, dims, hdr).filter { it.isNotBlank() }.joinToString(" · ")
+    }
+
+    private fun audioFormatLabel(): String {
+        val f = player.audioFormat ?: return ""
+        val codec = f.sampleMimeType?.substringAfter('/')?.uppercase() ?: stream.audioCodec.uppercase()
+        val ch = if (f.channelCount > 0) "${f.channelCount}ch" else ""
+        val rate = if (f.sampleRate > 0) "${f.sampleRate / 1000} kHz" else ""
+        return listOf(codec, ch, rate).filter { it.isNotBlank() }.joinToString(" · ")
     }
 
     private fun sample(paused: Boolean): ProgressSample? {

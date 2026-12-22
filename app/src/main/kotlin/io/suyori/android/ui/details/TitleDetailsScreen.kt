@@ -1,0 +1,230 @@
+package io.suyori.android.ui.details
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.unit.dp
+import io.suyori.android.session.ProfileSync
+import io.suyori.android.ui.components.ErrorRetryState
+import io.suyori.android.ui.components.FrostedIconButton
+import io.suyori.android.ui.components.HomeLoadingSkeleton
+import io.suyori.android.ui.library.LibraryEditorSheet
+import io.suyori.android.ui.theme.LocalSuyoriFormFactor
+import io.suyori.android.ui.theme.SuyoriPalette
+import io.suyori.core.AnimeFormat
+import io.suyori.core.CanonicalMedia
+import io.suyori.core.CanonicalMediaRelation
+import io.suyori.core.DeleteLibraryEntryRequest
+import io.suyori.core.EpisodeMetadata
+import io.suyori.core.EpisodeRef
+import io.suyori.core.GetMediaRequest
+import io.suyori.core.MediaDomain
+import io.suyori.core.OfflineMutation
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Separated Title Details screen.
+ * Surface contract: calls ONLY `MediaService.GetMedia` on open — never `ResolvePlayback`.
+ */
+@Composable
+fun TitleDetailsScreen(
+    profile: ProfileSync,
+    canonicalMediaId: String,
+    refreshSignal: Int,
+    onBack: () -> Unit,
+    onPlay: (CanonicalMedia, EpisodeRef?) -> Unit,
+    onOpenVersions: (CanonicalMedia, EpisodeRef?) -> Unit,
+    onOpenRelated: (String) -> Unit,
+    onToggleEpisodeWatched: (CanonicalMedia, EpisodeRef, Boolean) -> Unit,
+    onToast: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val formFactor = LocalSuyoriFormFactor.current
+    val scope = rememberCoroutineScope()
+    var media by remember(canonicalMediaId) { mutableStateOf<CanonicalMedia?>(null) }
+    var episodes by remember(canonicalMediaId) { mutableStateOf<List<EpisodeMetadata>>(emptyList()) }
+    var relations by remember(canonicalMediaId) { mutableStateOf<List<CanonicalMediaRelation>>(emptyList()) }
+    var loading by remember(canonicalMediaId) { mutableStateOf(true) }
+    var error by remember(canonicalMediaId) { mutableStateOf<String?>(null) }
+    var retryToken by remember { mutableIntStateOf(0) }
+    var showEditor by remember { mutableStateOf(false) }
+    var expandSynopsis by remember(canonicalMediaId) { mutableStateOf(false) }
+    val primaryFocus = remember { FocusRequester() }
+
+    LaunchedEffect(canonicalMediaId, refreshSignal, retryToken) {
+        loading = media == null
+        error = null
+        try {
+            val detail = withContext(Dispatchers.IO) {
+                profile.client.media.getMedia(GetMediaRequest(profile.profileId, canonicalMediaId))
+            }
+            media = detail.media
+            episodes = detail.episodes
+            relations = detail.relations
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            error = "Check your connection and try again."
+        } finally {
+            loading = false
+        }
+    }
+
+    LaunchedEffect(formFactor.isTv, media?.ref?.canonicalId) {
+        if (formFactor.isTv && media != null) {
+            runCatching { primaryFocus.requestFocus() }
+        }
+    }
+
+    val currentMedia = media
+    Box(modifier = modifier.fillMaxSize().background(SuyoriPalette.CanvasBase)) {
+        when {
+            loading && currentMedia == null -> HomeLoadingSkeleton(isTv = formFactor.isTv)
+            error != null && currentMedia == null -> Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                ErrorRetryState(
+                    title = "Couldn't load this title",
+                    message = error.orEmpty(),
+                    onRetry = { retryToken++ },
+                )
+            }
+            currentMedia != null -> {
+                val domain = currentMedia.ref?.domain ?: currentMedia.metadata?.domain ?: MediaDomain.MEDIA_DOMAIN_UNSPECIFIED
+                val watchedIds = currentMedia.profileEntry?.watchedEpisodeIds?.toSet().orEmpty()
+                val nextEp = episodes.firstOrNull { ep ->
+                    val epId = ep.episodeRef?.canonicalEpisodeId ?: return@firstOrNull false
+                    epId !in watchedIds
+                } ?: episodes.firstOrNull()
+                val isStandaloneMovie = (domain == MediaDomain.MEDIA_DOMAIN_MOVIE ||
+                    currentMedia.metadata?.animeFormat == AnimeFormat.ANIME_FORMAT_MOVIE) && episodes.size <= 1
+
+                val primaryLabel = when {
+                    isStandaloneMovie -> if ((currentMedia.profileEntry?.progressCount ?: 0) > 0) "Resume" else "Play"
+                    nextEp != null && watchedIds.isNotEmpty() -> {
+                        val s = nextEp.episodeRef?.seasonNumber?.let { "S%02d".format(it) }.orEmpty()
+                        val e = nextEp.episodeRef?.episodeNumber ?: 1
+                        if (s.isNotEmpty()) "Resume ${s}E%02d".format(e) else "Resume Ep $e"
+                    }
+                    else -> "Play Episode 1"
+                }
+
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 48.dp),
+                    verticalArrangement = Arrangement.spacedBy(24.dp),
+                ) {
+                    item(key = "hero") {
+                        TitleHeroHeader(
+                            media = currentMedia,
+                            domain = domain,
+                            primaryLabel = primaryLabel,
+                            expandSynopsis = expandSynopsis,
+                            onToggleSynopsis = { expandSynopsis = !expandSynopsis },
+                            onPrimaryClick = { onPlay(currentMedia, nextEp?.episodeRef) },
+                            onOpenVersions = { onOpenVersions(currentMedia, nextEp?.episodeRef) },
+                            onEditLibrary = { showEditor = true },
+                            primaryFocusRequester = if (formFactor.isTv) primaryFocus else null,
+                        )
+                    }
+
+                    if (!isStandaloneMovie && episodes.isNotEmpty()) {
+                        item(key = "episodes") {
+                            EpisodeSection(
+                                episodes = episodes,
+                                domain = domain,
+                                fallbackBackdropUrl = currentMedia.backdropUrl() ?: currentMedia.posterUrl(),
+                                watchedIds = watchedIds,
+                                nextEpisodeId = nextEp?.episodeRef?.canonicalEpisodeId,
+                                onPlayEpisode = { ep -> onPlay(currentMedia, ep) },
+                                onOpenVersions = { ep -> onOpenVersions(currentMedia, ep) },
+                                onToggleWatched = { ep, watched -> onToggleEpisodeWatched(currentMedia, ep, watched) },
+                                modifier = Modifier.padding(horizontal = if (formFactor.isTv) 32.dp else 16.dp),
+                            )
+                        }
+                    }
+
+                    if (relations.isNotEmpty()) {
+                        item(key = "relations") {
+                            RelationsRail(
+                                relations = relations,
+                                onOpenRelated = onOpenRelated,
+                                horizontalPad = if (formFactor.isTv) 32.dp else 16.dp,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        FrostedIconButton(
+            icon = Icons.AutoMirrored.Outlined.ArrowBack,
+            contentDescription = "Back",
+            onClick = onBack,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .statusBarsPadding()
+                .padding(start = 16.dp, top = 12.dp),
+        )
+    }
+
+    if (showEditor && currentMedia != null) {
+        LibraryEditorSheet(
+            media = currentMedia,
+            onSave = { status, progress, score, rewatch, notes, isPrivate ->
+                profile.save(
+                    OfflineMutation.LibraryUpdate(
+                        profileId = profile.profileId,
+                        canonicalMediaId = canonicalMediaId,
+                        status = status,
+                        progressCount = progress,
+                        scoreNormalized = score,
+                        rewatchCount = rewatch,
+                        notes = notes,
+                        isPrivate = isPrivate,
+                    ),
+                )
+                showEditor = false
+                onToast("Saved to ${status.displayLabel}")
+            },
+            onRemove = {
+                scope.launch {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            profile.client.library.deleteLibraryEntry(
+                                DeleteLibraryEntryRequest(profile.profileId, canonicalMediaId),
+                            )
+                        }
+                    }.onSuccess {
+                        showEditor = false
+                        onToast("Removed from library")
+                        retryToken++
+                    }
+                }
+            },
+            onDismiss = { showEditor = false },
+        )
+    }
+}

@@ -117,6 +117,8 @@ data class PlaybackPreferences(
     val autoSkipIntro: Boolean = false,
     val autoSkipOutro: Boolean = false,
     val preferOriginalAudio: Boolean = true,
+    val presencePluginId: String? = null,
+    val streamSelectionMode: StreamSelectionMode? = null,
 )
 
 @Serializable
@@ -137,6 +139,15 @@ data class Profile(
     val isDefault: Boolean = false,
     val playbackPreferences: PlaybackPreferences? = null,
     val trackerLinks: List<TrackerLinkSummary> = emptyList(),
+    val defaultDomain: MediaDomain? = null,
+    val availablePresencePluginIds: List<String> = emptyList(),
+)
+
+@Serializable
+data class TrackerProvider(
+    val pluginId: String = "",
+    val displayName: String = "",
+    val domains: List<MediaDomain> = emptyList(),
 )
 
 @Serializable
@@ -145,7 +156,30 @@ class ListProfilesRequest
 @Serializable
 data class ListProfilesResponse(
     val profiles: List<Profile> = emptyList(),
+    val availableTrackers: List<TrackerProvider> = emptyList(),
 )
+
+@Serializable
+data class UpdateProfileRequest(
+    val profileId: String,
+    val name: String? = null,
+    val makeDefault: Boolean = false,
+    val playbackPreferences: PlaybackPreferences? = null,
+    val defaultDomain: MediaDomain? = null,
+)
+
+@Serializable
+data class UpdateProfileResponse(
+    val profile: Profile? = null,
+)
+
+@Serializable
+data class DeleteProfileRequest(
+    val profileId: String,
+)
+
+@Serializable
+class DeleteProfileResponse
 
 @Serializable
 data class CreateProfileRequest(
