@@ -1,6 +1,7 @@
 package io.suyori.android.ui.auth
 
 import android.content.Context
+import android.os.Build
 import androidx.browser.customtabs.CustomTabColorSchemeParams
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.background
@@ -262,7 +263,7 @@ fun LoginScreen(
                     radius = 900f,
                 ),
             )
-            .imePadding(),
+            .then(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Modifier.imePadding() else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         Column(
