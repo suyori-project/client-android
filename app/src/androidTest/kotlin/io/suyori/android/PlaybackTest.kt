@@ -42,8 +42,37 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.suyori.android.session.ProfileSync
 import io.suyori.android.ui.auth.LoginScreen
+import io.suyori.android.ui.components.PrimaryActionPill
+import io.suyori.android.ui.components.SuyoriBrandMark
 import io.suyori.android.ui.navigation.AppCoordinator
+import io.suyori.android.ui.theme.SuyoriPalette
+import io.suyori.android.ui.theme.SuyoriRadii
 import io.suyori.android.ui.theme.SuyoriTheme
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 import io.suyori.core.Profile
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
@@ -120,12 +149,26 @@ class PlaybackTest {
             if (r == null) return@joinToString "null"
             val name = runCatching { r.javaClass.getMethod("getName").invoke(r)?.toString() }.getOrDefault(r.javaClass.simpleName)
             val extra = runCatching {
-                val f = r.javaClass.getDeclaredField("registry").apply { isAccessible = true }.get(r)
-                val m = f.javaClass.declaredMethods.first { it.name.startsWith("getDiagnosticMessageIfBusy") }
-                m.isAccessible = true
-                m.invoke(f)?.toString()?.replace('\n', ' ')
-            }.getOrElse { "diagErr:${it.javaClass.simpleName}:${it.message}" }
-            "$name:diag=$extra"
+                val registry = r.javaClass.getDeclaredField("registry").apply { isAccessible = true }.get(r)
+                val busySet = registry.javaClass.getDeclaredField("busyResources").apply { isAccessible = true }.get(registry) as Collection<*>
+                busySet.joinToString(",") { res ->
+                    if (res == null) return@joinToString "null"
+                    val fields = res.javaClass.declaredFields.filter {
+                        it.name.startsWith("had") || it.name == "mainRecomposer" || it.name == "clock"
+                    }.map { f ->
+                        f.isAccessible = true
+                        val v = f.get(res)
+                        val desc = when (f.name) {
+                            "mainRecomposer" -> "hasWork=" + runCatching { v?.javaClass?.getMethod("getHasPendingWork")?.invoke(v) }.getOrNull()
+                            "clock" -> "awaiters=" + runCatching { v?.javaClass?.getMethod("getHasAwaiters")?.invoke(v) }.getOrNull()
+                            else -> v.toString()
+                        }
+                        "${f.name}=$desc"
+                    }.joinToString(",")
+                    "${res.javaClass.simpleName}($fields)"
+                }
+            }.getOrElse { "err:${it.javaClass.simpleName}:${it.message}" }
+            "$name:[$extra]"
         }
     }.getOrElse { "err:${it.javaClass.simpleName}:${it.message}" }
 
@@ -186,6 +229,118 @@ class PlaybackTest {
         await("home screen", timeout = 25_000) {
             ui.onAllNodesWithText("Signal test").fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    @Test
+    fun bisect1_plainOrigin() = runWithWatchdog("bisect1", 8) {
+        ui.runOnUiThread {
+            ui.activity.setContent {
+                MaterialTheme {
+                    var v by remember { mutableStateOf("") }
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
+                        OutlinedTextField(value = v, onValueChange = { v = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedButton(enabled = v.isNotBlank(), onClick = {}) { Text("Continue") }
+                    }
+                }
+            }
+        }
+        stage = "b1:input"; ui.onNode(hasSetTextAction()).performTextInput(server.url)
+        stage = "b1:tap"; tap("Continue")
+    }
+
+    @Test
+    fun bisect2_suyoriTheme() = runWithWatchdog("bisect2", 8) {
+        ui.runOnUiThread {
+            ui.activity.setContent {
+                SuyoriTheme(isTv = false) {
+                    var v by remember { mutableStateOf("") }
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
+                        OutlinedTextField(value = v, onValueChange = { v = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedButton(enabled = v.isNotBlank(), onClick = {}) { Text("Continue") }
+                    }
+                }
+            }
+        }
+        stage = "b2:input"; ui.onNode(hasSetTextAction()).performTextInput(server.url)
+        stage = "b2:tap"; tap("Continue")
+    }
+
+    @Test
+    fun bisect3_boxCenterLayout() = runWithWatchdog("bisect3", 8) {
+        ui.runOnUiThread {
+            ui.activity.setContent {
+                SuyoriTheme(isTv = false) {
+                    var v by remember { mutableStateOf("") }
+                    Box(
+                        Modifier.fillMaxSize().background(Brush.radialGradient(listOf(SuyoriPalette.ArtworkFallback, SuyoriPalette.CanvasBase), radius = 900f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            Modifier.widthIn(max = 420.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp, 32.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(20.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                SuyoriBrandMark(size = 36.dp); Text("Suyori")
+                            }
+                            OutlinedTextField(value = v, onValueChange = { v = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            OutlinedButton(enabled = v.isNotBlank(), onClick = {}) { Text("Continue") }
+                        }
+                    }
+                }
+            }
+        }
+        stage = "b3:input"; ui.onNode(hasSetTextAction()).performTextInput(server.url)
+        stage = "b3:tap"; tap("Continue")
+    }
+
+    @Test
+    fun bisect4_styledTextField() = runWithWatchdog("bisect4", 8) {
+        ui.runOnUiThread {
+            ui.activity.setContent {
+                SuyoriTheme(isTv = false) {
+                    var v by remember { mutableStateOf("") }
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
+                        OutlinedTextField(
+                            value = v, onValueChange = { v = it }, singleLine = true,
+                            label = { Text("Server address") }, placeholder = { Text("https://media.example.org") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                            keyboardActions = KeyboardActions(onGo = {}),
+                            shape = RoundedCornerShape(SuyoriRadii.Lg),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = SuyoriPalette.SurfaceOverlay,
+                                unfocusedContainerColor = SuyoriPalette.SurfaceOverlay,
+                                focusedBorderColor = SuyoriPalette.TextPrimary,
+                                unfocusedBorderColor = SuyoriPalette.BorderDefault,
+                                focusedTextColor = SuyoriPalette.TextPrimary,
+                                unfocusedTextColor = SuyoriPalette.TextPrimary,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedButton(enabled = v.isNotBlank(), onClick = {}) { Text("Continue") }
+                    }
+                }
+            }
+        }
+        stage = "b4:input"; ui.onNode(hasSetTextAction()).performTextInput(server.url)
+        stage = "b4:tap"; tap("Continue")
+    }
+
+    @Test
+    fun bisect5_primaryActionPill() = runWithWatchdog("bisect5", 8) {
+        ui.runOnUiThread {
+            ui.activity.setContent {
+                SuyoriTheme(isTv = false) {
+                    var v by remember { mutableStateOf("") }
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
+                        OutlinedTextField(value = v, onValueChange = { v = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        PrimaryActionPill(label = "Continue", enabled = v.isNotBlank(), onClick = {}, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            }
+        }
+        stage = "b5:input"; ui.onNode(hasSetTextAction()).performTextInput(server.url)
+        stage = "b5:tap"; tap("Continue")
     }
 
     @Test

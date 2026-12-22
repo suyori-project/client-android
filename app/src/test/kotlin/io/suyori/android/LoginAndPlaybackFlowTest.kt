@@ -3,8 +3,11 @@ package io.suyori.android
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import io.suyori.android.player.PlayerEngine
 import io.suyori.android.session.ProfileSync
 import io.suyori.android.ui.auth.LoginScreen
@@ -144,6 +147,23 @@ class LoginAndPlaybackFlowTest {
             .edit()
             .putString("server_address", url)
             .commit()
+    }
+
+    @Test
+    fun freshUserTypesServerAndTapsContinue() {
+        rule.setContent {
+            SuyoriTheme(isTv = false) {
+                LoginScreen(tv = false, callback = null, consumeCallback = {}, onSignIn = { _, _, _ -> })
+            }
+        }
+        rule.onNode(hasSetTextAction()).performTextInput(server.url)
+        val control = rule.onAllNodesWithText("Continue")[0]
+        control.fetchSemanticsNode()
+        control.performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodesWithText("Sign in with Pocket ID").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(requests.any { it.endsWith("/ListAuthProviders") })
     }
 
     @Test
