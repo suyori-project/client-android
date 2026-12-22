@@ -50,6 +50,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.Timeout
 import org.junit.runner.RunWith
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -57,10 +58,14 @@ import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(AndroidJUnit4::class)
 class PlaybackTest {
+    @get:Rule val testTimeout: Timeout = Timeout.seconds(120)
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
     private lateinit var server: PlaybackServer
 
-    @Before fun start() { server = PlaybackServer() }
+    @Before fun start() {
+        clearSavedServer()
+        server = PlaybackServer()
+    }
     @After fun stop() {
         clearSavedServer()
         server.close()

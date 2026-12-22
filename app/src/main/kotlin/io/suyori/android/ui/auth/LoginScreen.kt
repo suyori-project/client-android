@@ -224,9 +224,15 @@ fun LoginScreen(
                     }
                 }.getOrNull()
                 if (poll != null && !poll.pending) {
-                    deviceLogin = null
-                    runCatching { completeAuth(server, poll.tokens, poll.user) }
-                        .onFailure { errorMessage = "Sign-in failed. Please try again." }
+                    try {
+                        completeAuth(server, poll.tokens, poll.user)
+                        deviceLogin = null
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        deviceLogin = null
+                        errorMessage = "Sign-in failed. Please try again."
+                    }
                     return@LaunchedEffect
                 }
             }

@@ -113,7 +113,11 @@ class LoginAndPlaybackFlowTest {
                 "/suyori.api.v1.AuthService/ListAuthProviders" ->
                     """{"providers":[{"pluginId":"oidc","displayName":"Pocket ID","supportsOidcPkce":true,"supportsDeviceFlow":true}]}"""
                 "/suyori.api.v1.AuthService/BeginDeviceLogin" ->
-                    """{"deviceCode":"dev-1","userCode":"WXYZ-4829","verificationUri":"https://id.example.org/device","verificationUriComplete":"https://id.example.org/device?user_code=WXYZ-4829","expiresInSeconds":600,"pollIntervalSeconds":10}"""
+                    """{"deviceCode":"dev-1","userCode":"WXYZ-4829","verificationUri":"https://id.example.org/device","verificationUriComplete":"https://id.example.org/device?user_code=WXYZ-4829","expiresInSeconds":600,"pollIntervalSeconds":3}"""
+                "/suyori.api.v1.AuthService/PollDeviceLogin" ->
+                    """{"tokens":{"accessToken":"tok-device"},"user":{"userId":"u-1"}}"""
+                "/suyori.api.v1.ProfileService/ListProfiles" ->
+                    """{"profiles":[{"profileId":"p-1","userId":"u-1","name":"Main","isDefault":true}]}"""
                 "/suyori.api.v1.PlaybackService/ResolvePlayback" -> {
                     val n = resolveCalls.incrementAndGet()
                     if (body.contains("\"acquireUncached\":true") && !body.contains("\"acquisitionSessionId\":\"acq-1\"")) {
@@ -159,15 +163,29 @@ class LoginAndPlaybackFlowTest {
     @Test
     fun returningTvUserAutoConnectsDirectlyToDeviceCode() {
         saveServerAddress(server.url)
+        var signedInProfileId: String? = null
         rule.setContent {
             SuyoriTheme(isTv = true) {
-                LoginScreen(tv = true, callback = null, consumeCallback = {}, onSignIn = { _, _, _ -> })
+                LoginScreen(
+                    tv = true,
+                    callback = null,
+                    consumeCallback = {},
+                    onSignIn = { _, selected, _ -> signedInProfileId = selected.profileId },
+                )
             }
         }
         rule.waitUntil(5_000) {
             rule.onAllNodesWithText("WXYZ-4829").fetchSemanticsNodes().isNotEmpty()
         }
         assertTrue(requests.any { it.endsWith("/BeginDeviceLogin") })
+        // Advance past the 3s poll interval and verify completeAuth finishes without self-cancelling.
+        rule.waitUntil(8_000) {
+            rule.mainClock.advanceTimeBy(1_000L)
+            signedInProfileId != null
+        }
+        assertEquals("p-1", signedInProfileId)
+        assertTrue(requests.any { it.endsWith("/PollDeviceLogin") })
+        assertTrue(requests.any { it.endsWith("/ListProfiles") })
     }
 
     @Test
