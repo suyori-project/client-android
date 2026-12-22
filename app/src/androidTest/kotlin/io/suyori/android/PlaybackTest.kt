@@ -5,6 +5,9 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Handler
 import android.os.Looper
+import android.os.Message
+import android.os.MessageQueue
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.PixelCopy
 import android.view.SurfaceView
@@ -72,7 +75,7 @@ class PlaybackTest {
         server.close()
     }
 
-    private fun runWithWatchdog(name: String, timeoutSeconds: Long = 75, block: () -> Unit) {
+    private fun runWithWatchdog(name: String, timeoutSeconds: Long = 30, block: () -> Unit) {
         val testThread = Thread.currentThread()
         val done = AtomicBoolean(false)
         val diag = AtomicReference<String?>(null)
@@ -82,10 +85,15 @@ class PlaybackTest {
                 try { Thread.sleep(250) } catch (_: InterruptedException) { return@Thread }
             }
             if (!done.get()) {
-                val testStack = testThread.stackTrace.take(10).joinToString(" <- ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
-                val mainStack = Looper.getMainLooper().thread.stackTrace.take(10).joinToString(" <- ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
+                val testStack = testThread.stackTrace
+                    .filter { it.className.startsWith("io.suyori.") || it.className.startsWith("androidx.compose.ui.test.") }
+                    .take(8)
+                    .joinToString(" <- ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
+                val mainStack = Looper.getMainLooper().thread.stackTrace.take(8)
+                    .joinToString(" <- ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
+                val queueInfo = inspectMainQueue()
                 val calls = server.requests.map { it.substringAfterLast('/') }.groupingBy { it }.eachCount()
-                diag.set("$name hung >${timeoutSeconds}s at stage=$stage calls=$calls | test=[$testStack] | main=[$mainStack]")
+                diag.set("$name hung >${timeoutSeconds}s at stage=$stage calls=$calls | caller=[$testStack] | queue=[$queueInfo] | main=[$mainStack]")
                 testThread.interrupt()
             }
         }.apply { isDaemon = true; start() }
@@ -100,6 +108,26 @@ class PlaybackTest {
         }
         diag.get()?.let { throw AssertionError(it) }
     }
+
+    private fun inspectMainQueue(): String = runCatching {
+        val q = Looper.getMainLooper().queue
+        val fMsg = MessageQueue::class.java.getDeclaredField("mMessages").apply { isAccessible = true }
+        val fNext = Message::class.java.getDeclaredField("next").apply { isAccessible = true }
+        val fWhen = Message::class.java.getDeclaredField("when").apply { isAccessible = true }
+        val now = SystemClock.uptimeMillis()
+        val parts = mutableListOf<String>()
+        var m = fMsg.get(q) as? Message
+        var count = 0
+        while (m != null && count < 6) {
+            val dt = (fWhen.getLong(m) - now)
+            val tgt = m.target?.javaClass?.name?.substringAfterLast('.') ?: "BARRIER"
+            val cb = m.callback?.javaClass?.name?.substringAfterLast('.') ?: "what=${m.what}"
+            parts += "$tgt/$cb@${dt}ms"
+            m = fNext.get(m) as? Message
+            count++
+        }
+        parts.joinToString(", ")
+    }.getOrElse { "err:${it.javaClass.simpleName}" }
 
     private fun clearSavedServer() {
         InstrumentationRegistry.getInstrumentation().targetContext
