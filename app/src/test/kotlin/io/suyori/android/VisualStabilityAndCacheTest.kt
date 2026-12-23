@@ -142,7 +142,7 @@ class VisualStabilityAndCacheTest {
         assertTrue(rule.onAllNodesWithContentDescription("Choose version").fetchSemanticsNodes().isEmpty())
 
         // Clicking hero Play opens Versions directly.
-        rule.onNodeWithText("Resume Ep 3").performClick()
+        rule.onNodeWithText("Resume S01E03").performClick()
         assertTrue(played.isEmpty())
         assertEquals(1, openedVersions.size)
 
@@ -185,7 +185,7 @@ class VisualStabilityAndCacheTest {
         assertTrue(played.isEmpty())
 
         // Primary hero Play click starts 1-click playback.
-        rule.onNodeWithText("Resume Ep 3").performClick()
+        rule.onNodeWithText("Resume S01E03").performClick()
         assertEquals(1, played.size)
 
         // Episode overflow menu exposes Choose version.
@@ -236,8 +236,8 @@ class VisualStabilityAndCacheTest {
 
         assertFalse("Title overlaps Refresh ($titleBounds vs $refreshBounds)", titleBounds.right > refreshBounds.left)
         assertFalse("Refresh overlaps Close ($refreshBounds vs $closeBounds)", refreshBounds.right > closeBounds.left)
-        assertTrue("Refresh button missing width", refreshBounds.width >= 44.dp)
-        assertTrue("Close button missing width", closeBounds.width >= 44.dp)
+        assertTrue("Refresh button missing width", (refreshBounds.right - refreshBounds.left) >= 44.dp)
+        assertTrue("Close button missing width", (closeBounds.right - closeBounds.left) >= 44.dp)
     }
 
     @Test @Config(qualifiers = "w390dp-h844dp-xhdpi") fun versionsHeaderCleanOnPhone() =
