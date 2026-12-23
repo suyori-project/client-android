@@ -31,7 +31,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import coil3.SingletonImageLoader
 import coil3.annotation.DelicateCoilApi
-import com.sun.net.httpserver.HttpServer
 import io.suyori.android.session.ProfileSync
 import io.suyori.android.session.ProfileViewCacheStore
 import io.suyori.android.session.ScrollPosition
@@ -54,9 +53,14 @@ import io.suyori.core.RenderedShelf
 import io.suyori.core.StreamSelectionMode
 import io.suyori.core.SuyoriConnectClient
 import io.suyori.core.WatchStatus
-import java.net.InetSocketAddress
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -277,25 +281,85 @@ class VisualStabilityAndCacheTest {
     @Test @Config(qualifiers = "w1280dp-h720dp-hdpi") fun versionsHeaderCleanOnTv() =
         assertVersionsHeaderNonOverlapping(isTv = true, isPhone = false)
 
-    private fun startLoopbackServer(handler: (path: String, body: String) -> Pair<Int, String>): HttpServer {
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.executor = Executors.newCachedThreadPool()
-        server.createContext("/") { exchange ->
-            val path = exchange.requestURI.path
-            val body = exchange.requestBody.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            val (status, response) = handler(path, body)
-            val bytes = response.toByteArray(Charsets.UTF_8)
-            exchange.responseHeaders.add("Content-Type", "application/json")
-            exchange.sendResponseHeaders(status, bytes.size.toLong())
-            exchange.responseBody.use { it.write(bytes) }
+    private class LoopbackServer(
+        private val handler: (path: String, body: String) -> Pair<Int, String>,
+    ) {
+        private val socket = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
+        private val executor: ExecutorService = Executors.newCachedThreadPool()
+        @Volatile private var running = true
+        val port: Int get() = socket.localPort
+
+        init {
+            executor.execute {
+                while (running) {
+                    val client = runCatching { socket.accept() }.getOrNull() ?: break
+                    executor.execute { handleClient(client) }
+                }
+            }
         }
-        server.start()
-        return server
+
+        private fun handleClient(client: Socket) {
+            client.use { sock ->
+                val input = BufferedInputStream(sock.getInputStream())
+                val requestLine = readLine(input) ?: return
+                val path = requestLine.split(" ").getOrNull(1)?.substringBefore('?') ?: "/"
+                var contentLength = 0
+                while (true) {
+                    val header = readLine(input) ?: break
+                    if (header.isEmpty()) break
+                    if (header.startsWith("content-length:", ignoreCase = true)) {
+                        contentLength = header.substringAfter(':').trim().toIntOrNull() ?: 0
+                    }
+                }
+                val bodyBytes = ByteArray(contentLength)
+                var read = 0
+                while (read < contentLength) {
+                    val n = input.read(bodyBytes, read, contentLength - read)
+                    if (n <= 0) break
+                    read += n
+                }
+                val body = String(bodyBytes, 0, read, Charsets.UTF_8)
+                val (status, response) = handler(path, body)
+                val payload = response.toByteArray(Charsets.UTF_8)
+                val reason = if (status in 200..299) "OK" else "Error"
+                val head = (
+                    "HTTP/1.1 $status $reason\r\n" +
+                        "Content-Type: application/json\r\n" +
+                        "Content-Length: ${payload.size}\r\n" +
+                        "Connection: close\r\n\r\n"
+                    ).toByteArray(Charsets.US_ASCII)
+                val out = sock.getOutputStream()
+                out.write(head)
+                out.write(payload)
+                out.flush()
+            }
+        }
+
+        private fun readLine(input: BufferedInputStream): String? {
+            val buf = ByteArrayOutputStream()
+            while (true) {
+                val b = input.read()
+                if (b == -1) return if (buf.size() == 0) null else buf.toString(Charsets.US_ASCII.name())
+                if (b == '\n'.code) {
+                    val s = buf.toString(Charsets.US_ASCII.name())
+                    return s.removeSuffix("\r")
+                }
+                buf.write(b)
+            }
+        }
+
+        fun stop() {
+            running = false
+            runCatching { socket.close() }
+            executor.shutdownNow()
+        }
     }
 
-    private fun stopLoopbackServer(server: HttpServer) {
-        server.stop(0)
-        (server.executor as? java.util.concurrent.ExecutorService)?.shutdownNow()
+    private fun startLoopbackServer(handler: (path: String, body: String) -> Pair<Int, String>): LoopbackServer =
+        LoopbackServer(handler)
+
+    private fun stopLoopbackServer(server: LoopbackServer) {
+        server.stop()
     }
 
     private fun multiShelfLayoutJson(prefix: String, count: Int = 6): String {
@@ -364,11 +428,11 @@ class VisualStabilityAndCacheTest {
     """.trimIndent()
 
     private fun testProfile(
-        server: HttpServer,
+        server: LoopbackServer,
         profileId: String = "profile-l3",
         streamSelectionMode: StreamSelectionMode = StreamSelectionMode.STREAM_SELECTION_MODE_ALWAYS_CHOOSE,
     ): Pair<ProfileSync, Profile> {
-        val port = server.address.port
+        val port = server.port
         val client = SuyoriConnectClient(baseUrl = "http://127.0.0.1:$port", accessToken = "test-token")
         val sync = ProfileSync(RuntimeEnvironment.getApplication(), client, userId = "user-l3", profileId = profileId)
         val profile = Profile(
