@@ -70,7 +70,10 @@ jobs:
           scripts/make-test-media
           gradle :bridge:test :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
           for attempt in 1 2 3; do
-            gradle :app:testDebugUnitTest && break
+            gradle :app:testDebugUnitTest \
+              -Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2/ \
+              -Drobolectric.dependency.repo.id=google-maven-central-mirror \
+              --stacktrace && break
             [ "$attempt" -eq 3 ] && exit 1
             echo "Retrying :app:testDebugUnitTest (attempt $((attempt + 1))/3) after transient artifact fetch failure"
             sleep 15

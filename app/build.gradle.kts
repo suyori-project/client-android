@@ -111,7 +111,14 @@ android {
     }
 
     testOptions {
-        unitTests.isIncludeAndroidResources = true
+        unitTests {
+            isIncludeAndroidResources = true
+            all { test ->
+                listOf("robolectric.dependency.repo.url", "robolectric.dependency.repo.id").forEach { prop ->
+                    System.getProperty(prop)?.let { value -> test.systemProperty(prop, value) }
+                }
+            }
+        }
     }
 
     sourceSets {
