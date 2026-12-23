@@ -112,10 +112,8 @@ class VisualStabilityAndCacheTest {
         assertTrue(rule.onAllNodesWithText("SKELETON").fetchSemanticsNodes().isNotEmpty())
 
         // Completing load hides skeleton immediately.
-        rule.runOnUiThread { loading = false }
-        rule.mainClock.advanceTimeBy(32L)
-        rule.mainClock.advanceTimeByFrame()
-        rule.mainClock.advanceTimeByFrame()
+        rule.mainClock.autoAdvance = true
+        rule.runOnIdle { loading = false }
         rule.waitForIdle()
         assertTrue(rule.onAllNodesWithText("QUIET").fetchSemanticsNodes().isNotEmpty())
     }
