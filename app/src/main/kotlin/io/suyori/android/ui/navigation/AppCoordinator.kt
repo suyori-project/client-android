@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.suyori.android.bridge.deviceCapabilities
 import io.suyori.android.session.ProfileSync
 import io.suyori.android.session.ProfileViewCacheStore
 import io.suyori.android.session.ScrollPosition
@@ -38,6 +39,7 @@ import io.suyori.android.ui.player.PlayerScreen
 import io.suyori.android.ui.schedule.ScheduleScreen
 import io.suyori.android.ui.theme.SuyoriMotion
 import io.suyori.core.CanonicalMedia
+import io.suyori.core.ClientCapabilities
 import io.suyori.core.EpisodeMetadata
 import io.suyori.core.EpisodeRef
 import io.suyori.core.GetLayoutRequest
@@ -65,6 +67,7 @@ fun AppCoordinator(
     onSignOut: () -> Unit,
     callback: OidcCallback? = null,
     consumeCallback: () -> Unit = {},
+    capabilitiesProvider: () -> ClientCapabilities = { deviceCapabilities(tv) },
 ) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
@@ -112,6 +115,7 @@ fun AppCoordinator(
             setAcquireState = { acquireState = it },
             onToast = ::showToast,
             onReleasePlayer = ::releasePlayer,
+            capabilitiesProvider = capabilitiesProvider,
         )
     }
 
