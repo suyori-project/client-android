@@ -1,6 +1,8 @@
 package io.suyori.android.ui.components
 
 import android.content.Context
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -14,7 +16,10 @@ import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,9 +38,6 @@ import coil3.compose.SubcomposeAsyncImage
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
-import coil3.request.ImageRequest
-import coil3.request.crossfade
-import androidx.compose.ui.platform.LocalContext
 import io.suyori.android.ui.theme.SuyoriMotion
 import io.suyori.android.ui.theme.SuyoriPalette
 import io.suyori.android.ui.theme.SuyoriRadii
@@ -107,19 +109,22 @@ fun SuyoriArtwork(
         if (cleanUrl == null) {
             ArtworkFallbackGlyph(domain = domain, iconSize = iconSize)
         } else {
-            val context = LocalContext.current
             val reduceMotion = isReduceMotionEnabled()
-            val request = remember(context, cleanUrl, reduceMotion) {
-                ImageRequest.Builder(context)
-                    .data(cleanUrl)
-                    .crossfade(if (reduceMotion) 0 else SuyoriMotion.ArtworkFadeMs)
-                    .build()
-            }
+            var loaded by remember(cleanUrl) { mutableStateOf(false) }
+            val fadeAlpha by animateFloatAsState(
+                targetValue = if (loaded) alpha else 0f,
+                animationSpec = tween(
+                    durationMillis = if (reduceMotion) 0 else SuyoriMotion.ArtworkFadeMs,
+                    easing = SuyoriMotion.EasingStandard,
+                ),
+                label = "artworkFade",
+            )
             SubcomposeAsyncImage(
-                model = request,
+                model = cleanUrl,
                 contentDescription = contentDescription,
                 contentScale = contentScale,
-                alpha = alpha,
+                alpha = if (reduceMotion) alpha else fadeAlpha,
+                onSuccess = { loaded = true },
                 modifier = Modifier.fillMaxSize(),
                 loading = {
                     Box(Modifier.fillMaxSize().background(SuyoriPalette.SurfaceElevated))
