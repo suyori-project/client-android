@@ -122,7 +122,9 @@ class ScreenshotRenderTest {
         rule.waitForIdle()
         rule.mainClock.advanceTimeBy(450L)
         rule.waitForIdle()
-        Thread.sleep(80)
+        Thread.sleep(260)
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(260L)
         rule.waitForIdle()
         rule.runOnUiThread {
             val view = rule.activity.window.decorView.rootView

@@ -14,6 +14,7 @@ import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -108,11 +109,14 @@ fun SuyoriArtwork(
         } else {
             val context = LocalContext.current
             val reduceMotion = isReduceMotionEnabled()
-            SubcomposeAsyncImage(
-                model = ImageRequest.Builder(context)
+            val request = remember(context, cleanUrl, reduceMotion) {
+                ImageRequest.Builder(context)
                     .data(cleanUrl)
                     .crossfade(if (reduceMotion) 0 else SuyoriMotion.ArtworkFadeMs)
-                    .build(),
+                    .build()
+            }
+            SubcomposeAsyncImage(
+                model = request,
                 contentDescription = contentDescription,
                 contentScale = contentScale,
                 alpha = alpha,

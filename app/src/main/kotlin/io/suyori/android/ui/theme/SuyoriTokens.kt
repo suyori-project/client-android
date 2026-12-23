@@ -71,10 +71,10 @@ object SuyoriPalette {
     val SkipSegment = Color(0xFFFBBF24)
 
     // Modal backdrop & overlays
-    val ModalBackdrop = Color(0xCC09090B)
-    val SurfaceFrostedModal = Color(0xF0121216)
-    val StickyHeaderBg = Color(0xF5121216)
-    val RailOverlay = Color(0xEB121216)
+    val ModalBackdrop = Color(0xD909090B)
+    val SurfaceFrostedModal = Color(0xF5121216)
+    val StickyHeaderBg = Color(0xFC121216)
+    val RailOverlay = Color(0xF5121216)
     val Transparent = Color(0x00000000)
     val QrDark = Color(0xFF09090B)
     val PagerInactive = Color(0x55FFFFFF)

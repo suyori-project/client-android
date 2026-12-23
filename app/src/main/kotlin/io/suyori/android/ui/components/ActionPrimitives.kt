@@ -114,6 +114,7 @@ fun SplitPrimaryPlayPill(
                 .suyoriFocusable(
                     shape = RoundedCornerShape(topStart = 23.dp, bottomStart = 23.dp),
                     scaleOnFocus = 1.03f,
+                    drawOutward = true,
                 )
                 .semantics { role = Role.Button }
                 .clickable(enabled = enabled, onClick = onPlayClick)

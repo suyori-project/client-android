@@ -98,18 +98,23 @@ class VisualStabilityAndCacheTest {
             val showSkeleton = rememberDelayedLoading(loading, delayMs = 150L)
             Text(if (showSkeleton) "SKELETON" else "QUIET")
         }
-        // Immediately on frame 0 and at 100ms, skeleton must be suppressed.
+        // Start LaunchedEffect on the initial frame, then stay quiet below 150ms.
+        rule.mainClock.advanceTimeByFrame()
         rule.mainClock.advanceTimeBy(100L)
+        rule.waitForIdle()
         assertTrue(rule.onAllNodesWithText("QUIET").fetchSemanticsNodes().isNotEmpty())
         assertTrue(rule.onAllNodesWithText("SKELETON").fetchSemanticsNodes().isEmpty())
 
         // After 150ms elapses, skeleton becomes visible.
         rule.mainClock.advanceTimeBy(100L)
+        rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
         assertTrue(rule.onAllNodesWithText("SKELETON").fetchSemanticsNodes().isNotEmpty())
 
         // Completing load hides skeleton immediately.
         loading = false
         rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
         assertTrue(rule.onAllNodesWithText("QUIET").fetchSemanticsNodes().isNotEmpty())
     }
 
