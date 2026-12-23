@@ -124,12 +124,15 @@ data class PlaybackPreferences(
 @Serializable
 data class TrackerLinkSummary(
     val pluginId: String = "",
+    val pluginDisplayName: String = "",
     val accountHandle: String = "",
     val syncRole: SyncRole = SyncRole.SYNC_ROLE_UNSPECIFIED,
     val domains: List<MediaDomain> = emptyList(),
     val declarativelyManaged: Boolean = false,
     val lastSyncedAt: String? = null,
-)
+) {
+    fun displayName(): String = pluginDisplayName.trim().ifEmpty { pluginId.trim() }
+}
 
 @Serializable
 data class Profile(

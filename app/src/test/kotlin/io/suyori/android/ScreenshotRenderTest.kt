@@ -149,7 +149,7 @@ class ScreenshotRenderTest {
     private fun sampleTrace() = FallbackTrace(
         traceId = "trace-1",
         selectedMode = DeliveryMode.DELIVERY_MODE_DIRECT_STREAM,
-        selectedSourcePluginId = "source_http",
+        selectedSourcePluginId = "source_test_a",
         decisions = listOf(
             FallbackDecision("capability_match", "opt-1", "selected", "Direct play HEVC 10-bit"),
             FallbackDecision("codec_check", "opt-2", "ranked_lower", "Lower bitrate"),

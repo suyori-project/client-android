@@ -96,6 +96,7 @@ data class SubtitleTrack(
     val sourcePluginId: String = "",
     val matchConfidence: Float? = null,
     val url: String? = null,
+    val fontUrls: List<String> = emptyList(),
 ) {
     override fun toString(): String = "SubtitleTrack($language, $format)"
 }
@@ -123,6 +124,7 @@ data class TrickplaySheet(
     val columns: Int = 0,
     val rows: Int = 0,
     val spriteUrls: List<String> = emptyList(),
+    val vttUrl: String? = null,
 )
 
 @Serializable

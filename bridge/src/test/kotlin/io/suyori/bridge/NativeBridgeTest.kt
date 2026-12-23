@@ -34,6 +34,15 @@ class NativeBridgeTest {
         assertTrue("ass" in caps.subtitleFormats)
         assertTrue(caps.supportsCustomHeaders)
         assertFalse(caps.supportsEmbeddedFonts)
+        @Suppress("DEPRECATION")
+        assertFalse(caps.supportsDirectRedirect)
+        assertEquals(
+            "https://suyori.example.org/media/streams/abc",
+            relayMediaUrl("https://suyori.example.org/api", "/media/streams/abc"),
+        )
+        assertFailsWith<org.suyori.client.core.BridgeException.Protocol> {
+            relayMediaUrl("https://suyori.example.org", "https://cdn.example.org/media/abc")
+        }
 
         LoginAttempt().use { pair ->
             assertTrue(PkcePair.fromVerifier(pair.verifier()).codeChallenge == pair.challenge())

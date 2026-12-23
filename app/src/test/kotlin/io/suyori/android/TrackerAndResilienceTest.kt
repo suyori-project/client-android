@@ -223,7 +223,7 @@ class TrackerAndResilienceTest {
         val lastEp = episodes.last().episodeRef!!
         val resolved = ResolvePlaybackResponse(
             selectedOptionId = "opt-1",
-            primaryStream = MediaStreamDescriptor(sessionId = "sess-end", streamUrl = "https://stream.example.org/ep.mp4"),
+            primaryStream = MediaStreamDescriptor(sessionId = "sess-end", streamUrl = "/media/streams/ep.mp4"),
         )
 
         // 1. Auto Next enabled with next episode -> advances, does NOT call onFinish.

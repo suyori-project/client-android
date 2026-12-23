@@ -67,11 +67,14 @@ data class SyncConflict(
     val profileId: String = "",
     val media: CanonicalRef? = null,
     val pluginId: String = "",
+    val pluginDisplayName: String = "",
     val fieldName: String = "",
     val localValue: String = "",
     val remoteValue: String = "",
     val detectedAt: String? = null,
-)
+) {
+    fun displayName(): String = pluginDisplayName.trim().ifEmpty { pluginId.trim() }
+}
 
 @Serializable
 data class ListSyncConflictsRequest(

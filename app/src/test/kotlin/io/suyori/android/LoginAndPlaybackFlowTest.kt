@@ -20,6 +20,7 @@ import io.suyori.android.ui.theme.SuyoriTheme
 import io.suyori.core.AvailabilityState
 import io.suyori.core.ClientCapabilities
 import io.suyori.core.EpisodeRef
+import io.suyori.core.PlaybackContinuation
 import io.suyori.core.PlaybackFailureReason
 import io.suyori.core.RankedStreamOption
 import io.suyori.core.SessionTokens
@@ -126,11 +127,11 @@ class LoginAndPlaybackFlowTest {
                     if (body.contains("\"acquireUncached\":true") && !body.contains("\"acquisitionSessionId\":\"acq-1\"")) {
                         """{"acquisitionSessionId":"acq-1","cacheProgress":{"state":"CACHE_STATE_QUEUED","progressPercent":35,"retryAfterSeconds":1}}"""
                     } else {
-                        """{"selectedOptionId":"opt-$n","primaryStream":{"sessionId":"sess-$n","streamUrl":"https://stream.example.org/ep-$n.mp4","mimeType":"video/mp4"}}"""
+                        """{"selectedOptionId":"opt-$n","primaryStream":{"sessionId":"sess-$n","streamUrl":"/media/streams/ep-$n.mp4","mimeType":"video/mp4"}}"""
                     }
                 }
                 "/suyori.api.v1.PlaybackService/ReportPlaybackFailure" ->
-                    """{"playback":{"selectedOptionId":"opt-failover","primaryStream":{"sessionId":"sess-failover","streamUrl":"https://stream.example.org/failover.mp4","mimeType":"video/mp4"}}}"""
+                    """{"playback":{"selectedOptionId":"opt-failover","primaryStream":{"sessionId":"sess-failover","streamUrl":"/media/streams/failover.mp4","mimeType":"video/mp4"}}}"""
                 else -> "{}"
             }
         }
@@ -286,11 +287,20 @@ class LoginAndPlaybackFlowTest {
             onToast = { toasts.add(it) },
             onReleasePlayer = { activePlayer?.engine?.release(); activePlayer = null },
             capabilitiesProvider = { ClientCapabilities("android-test", "android", "media3") },
-            engineFactory = { target, resolved, seek, failover, ended ->
-                recordedSeeks.add(seek)
+            engineFactory = { target, resolved, continuation, failover, ended ->
+                recordedSeeks.add(continuation.positionSeconds)
                 recordedFailovers.add(failover)
                 recordedEndeds.add(ended)
-                PlayerEngine(ctx, profile, target, resolved, seek, failover, ended) {}.also(createdEngines::add)
+                PlayerEngine(
+                    context = ctx,
+                    profile = profile,
+                    target = target,
+                    resolved = resolved,
+                    initialSeekSeconds = continuation.positionSeconds,
+                    initialContinuation = continuation,
+                    onFailover = failover,
+                    onEnded = ended,
+                ) {}.also(createdEngines::add)
             },
         )
 

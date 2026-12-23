@@ -57,14 +57,13 @@ class PlaybackServer : AutoCloseable {
         requests += path
         val auth = request.getHeader("Authorization")
         if (!path.startsWith("/suyori.") && !path.startsWith("/ws/") && auth != null) violations += "bearer in media request"
-        if (path != "/stream" && request.getHeader("X-Source") != null) violations += "source header in unrelated request"
+        if (path != "/media/streams/main" && request.getHeader("X-Source") != null) violations += "source header in unrelated request"
         when (path) {
-            "/stream" -> {
+            "/media/streams/main" -> {
                 if (request.getHeader("X-Source") != streamHeader) violations += "missing source header"
-                return MockResponse().setResponseCode(302).setHeader("Location", "$url/media.mp4")
+                return video(request)
             }
-            "/media.mp4" -> return video(request)
-            "/subtitles/en.vtt" -> return MockResponse()
+            "/media/assets/subtitles/en.vtt" -> return MockResponse()
                 .setHeader("Content-Type", "text/vtt")
                 .setBody("WEBVTT\n\n00:00:00.050 --> 00:00:59.900\nVisible subtitle\n\n")
             "/ws/watch-together/room" -> {
@@ -104,8 +103,8 @@ class PlaybackServer : AutoCloseable {
                 ) violations += "unsupported capabilities"
                 json(
                     """{"primaryStream":{"sessionId":"s","deliveryMode":"DELIVERY_MODE_DIRECT_STREAM",
-                    "streamUrl":"$url/stream","container":"mp4","requiredHeaders":{"X-Source":"$streamHeader"}},
-                    "subtitles":[{"trackId":"opaque-1","format":"vtt","language":"en","url":"$url/subtitles/en.vtt","label":"Signed caption"},
+                    "streamUrl":"/media/streams/main","container":"mp4","requiredHeaders":{"X-Source":"$streamHeader"}},
+                    "subtitles":[{"trackId":"opaque-1","format":"vtt","language":"en","url":"/media/assets/subtitles/en.vtt","label":"Signed caption"},
                     {"trackId":"opaque-2","format":"ass","language":"fr","sourcePluginId":"subs","label":"RPC caption"}],
                     "chapters":[{"title":"Part two","startSeconds":20}]}""",
                 )
