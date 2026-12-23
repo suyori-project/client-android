@@ -212,18 +212,16 @@ fun EpisodeCard(
                 onDismissRequest = { menuOpen = false },
                 containerColor = SuyoriPalette.SurfaceOverlay,
             ) {
-                if (!alwaysChooseStream) {
-                    DropdownMenuItem(
-                        text = { Text("Choose version", color = SuyoriPalette.TextPrimary) },
-                        leadingIcon = {
-                            Icon(Icons.Outlined.Layers, contentDescription = null, tint = SuyoriPalette.TextSecondary)
-                        },
-                        onClick = {
-                            menuOpen = false
-                            onOpenVersions()
-                        },
-                    )
-                }
+                DropdownMenuItem(
+                    text = { Text("Choose version", color = SuyoriPalette.TextPrimary) },
+                    leadingIcon = {
+                        Icon(Icons.Outlined.Layers, contentDescription = null, tint = SuyoriPalette.TextSecondary)
+                    },
+                    onClick = {
+                        menuOpen = false
+                        onOpenVersions()
+                    },
+                )
                 DropdownMenuItem(
                     text = {
                         Text(

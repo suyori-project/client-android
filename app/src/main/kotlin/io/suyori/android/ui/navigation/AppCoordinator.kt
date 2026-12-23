@@ -11,6 +11,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -289,8 +290,13 @@ fun AppCoordinator(
                 currentTab = dest
                 dest.placement?.let { place ->
                     if (homePlacement != place) {
-                        shelves = viewCache.getHomeShelves(place).orEmpty()
-                        homeLoading = shelves.isEmpty()
+                        val cachedPlace = viewCache.getHomeShelves(place)
+                        if (cachedPlace != null) {
+                            shelves = cachedPlace
+                            homeLoading = false
+                        } else {
+                            homeLoading = true
+                        }
                         homePlacement = place
                     }
                 }
@@ -324,7 +330,7 @@ fun AppCoordinator(
                 )
             } else {
                 when (currentTab) {
-                    TopDestination.HOME, TopDestination.ANIME, TopDestination.SHOWS, TopDestination.MOVIES -> {
+                    TopDestination.HOME, TopDestination.ANIME, TopDestination.SHOWS, TopDestination.MOVIES -> key(homePlacement) {
                         val savedHomeScroll = remember(homePlacement, viewCache) {
                             viewCache.getScrollPosition("home:$homePlacement")
                         }
@@ -350,8 +356,13 @@ fun AppCoordinator(
                             onOpenVersions = { media -> resumeFromCard(media, forceVersions = true) },
                             onSelectPlacement = { place ->
                                 if (homePlacement != place) {
-                                    shelves = viewCache.getHomeShelves(place).orEmpty()
-                                    homeLoading = shelves.isEmpty()
+                                    val cachedPlace = viewCache.getHomeShelves(place)
+                                    if (cachedPlace != null) {
+                                        shelves = cachedPlace
+                                        homeLoading = false
+                                    } else {
+                                        homeLoading = true
+                                    }
                                 }
                                 homePlacement = place
                             },

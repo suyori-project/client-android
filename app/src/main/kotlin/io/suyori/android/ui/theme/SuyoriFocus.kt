@@ -12,9 +12,13 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
@@ -68,46 +72,14 @@ fun Modifier.suyoriFocusable(
             if (focused) {
                 val outerStroke = SuyoriSpacing.TvFocusRingWidth.toPx()
                 val gap = ringPadding.toPx()
-                val cornerPx = resolveCornerPx(shape, cornerRadius.toPx(), size, layoutDirection, this)
+                val base = resolveRoundRect(shape, cornerRadius.toPx(), size, layoutDirection, this)
                 if (drawOutward) {
-                    val gapCenter = gap / 2f
-                    val ringCenter = gap + outerStroke / 2f
-                    drawRoundRect(
-                        color = SuyoriPalette.FocusRingOffset,
-                        topLeft = Offset(-gapCenter, -gapCenter),
-                        size = Size(size.width + gap, size.height + gap),
-                        cornerRadius = CornerRadius(cornerPx + gapCenter),
-                        style = Stroke(width = gap),
-                    )
-                    drawRoundRect(
-                        color = SuyoriPalette.FocusRing,
-                        topLeft = Offset(-ringCenter, -ringCenter),
-                        size = Size(size.width + 2f * ringCenter, size.height + 2f * ringCenter),
-                        cornerRadius = CornerRadius(cornerPx + ringCenter),
-                        style = Stroke(width = outerStroke),
-                    )
+                    drawRoundRectOutline(base, expand = gap / 2f, color = SuyoriPalette.FocusRingOffset, strokeWidth = gap)
+                    drawRoundRectOutline(base, expand = gap + outerStroke / 2f, color = SuyoriPalette.FocusRing, strokeWidth = outerStroke)
                 } else {
                     val inset = outerStroke / 2f
-                    drawRoundRect(
-                        color = SuyoriPalette.FocusRingOffset,
-                        topLeft = Offset(inset + gap / 2f, inset + gap / 2f),
-                        size = Size(
-                            (size.width - outerStroke - gap).coerceAtLeast(0f),
-                            (size.height - outerStroke - gap).coerceAtLeast(0f),
-                        ),
-                        cornerRadius = CornerRadius((cornerPx - gap / 2f).coerceAtLeast(0f)),
-                        style = Stroke(width = gap),
-                    )
-                    drawRoundRect(
-                        color = SuyoriPalette.FocusRing,
-                        topLeft = Offset(inset, inset),
-                        size = Size(
-                            (size.width - outerStroke).coerceAtLeast(0f),
-                            (size.height - outerStroke).coerceAtLeast(0f),
-                        ),
-                        cornerRadius = CornerRadius(cornerPx),
-                        style = Stroke(width = outerStroke),
-                    )
+                    drawRoundRectOutline(base, expand = -(inset + gap / 2f), color = SuyoriPalette.FocusRingOffset, strokeWidth = gap)
+                    drawRoundRectOutline(base, expand = -inset, color = SuyoriPalette.FocusRing, strokeWidth = outerStroke)
                 }
             }
         }
@@ -151,33 +123,55 @@ fun Modifier.suyoriRingFocus(
             drawContent()
             if (focused) {
                 val stroke = SuyoriSpacing.TvFocusRingWidth.toPx()
-                val inset = stroke / 2f
-                val cornerPx = resolveCornerPx(shape, cornerRadius.toPx(), size, layoutDirection, this)
-                drawRoundRect(
-                    color = SuyoriPalette.FocusRing,
-                    topLeft = Offset(inset, inset),
-                    size = Size(
-                        (size.width - stroke).coerceAtLeast(0f),
-                        (size.height - stroke).coerceAtLeast(0f),
-                    ),
-                    cornerRadius = CornerRadius(cornerPx),
-                    style = Stroke(width = stroke),
-                )
+                val base = resolveRoundRect(shape, cornerRadius.toPx(), size, layoutDirection, this)
+                drawRoundRectOutline(base, expand = -stroke / 2f, color = SuyoriPalette.FocusRing, strokeWidth = stroke)
             }
         }
 }
 
-private fun resolveCornerPx(
+private fun resolveRoundRect(
     shape: Shape?,
     fallback: Float,
     size: Size,
     layoutDirection: androidx.compose.ui.unit.LayoutDirection,
     density: androidx.compose.ui.unit.Density,
-): Float {
-    val outline = shape?.createOutline(size, layoutDirection, density) ?: return fallback
+): RoundRect {
+    val outline = shape?.createOutline(size, layoutDirection, density)
     return when (outline) {
-        is Outline.Rounded -> outline.roundRect.topLeftCornerRadius.x
-        is Outline.Rectangle -> 0f
-        is Outline.Generic -> size.minDimension / 2f
+        is Outline.Rounded -> outline.roundRect
+        is Outline.Rectangle -> RoundRect(Rect(Offset.Zero, size), CornerRadius.Zero)
+        is Outline.Generic -> {
+            val r = size.minDimension / 2f
+            RoundRect(Rect(Offset.Zero, size), CornerRadius(r))
+        }
+        null -> RoundRect(Rect(Offset.Zero, size), CornerRadius(fallback))
     }
+}
+
+private fun DrawScope.drawRoundRectOutline(
+    base: RoundRect,
+    expand: Float,
+    color: androidx.compose.ui.graphics.Color,
+    strokeWidth: Float,
+) {
+    fun CornerRadius.adjusted(): CornerRadius =
+        if (x == 0f && y == 0f) CornerRadius.Zero
+        else CornerRadius((x + expand).coerceAtLeast(0f), (y + expand).coerceAtLeast(0f))
+
+    val left = base.left - expand
+    val top = base.top - expand
+    val right = (base.right + expand).coerceAtLeast(left)
+    val bottom = (base.bottom + expand).coerceAtLeast(top)
+    val rect = RoundRect(
+        left = left,
+        top = top,
+        right = right,
+        bottom = bottom,
+        topLeftCornerRadius = base.topLeftCornerRadius.adjusted(),
+        topRightCornerRadius = base.topRightCornerRadius.adjusted(),
+        bottomRightCornerRadius = base.bottomRightCornerRadius.adjusted(),
+        bottomLeftCornerRadius = base.bottomLeftCornerRadius.adjusted(),
+    )
+    val path = Path().apply { addRoundRect(rect) }
+    drawPath(path, color = color, style = Stroke(width = strokeWidth))
 }

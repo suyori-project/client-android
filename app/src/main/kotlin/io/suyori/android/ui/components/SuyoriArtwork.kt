@@ -87,6 +87,16 @@ object SuyoriImageLoader {
     }
 }
 
+/** Bounded memory set so already-loaded artwork renders immediately without re-fading on back-nav. */
+private object LoadedArtworkMemory {
+    private val seen = object : LinkedHashMap<String, Boolean>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean = size > 256
+    }
+
+    @Synchronized fun contains(url: String): Boolean = seen.containsKey(url)
+    @Synchronized fun markLoaded(url: String) { seen[url] = true }
+}
+
 /** Artwork primitive rendering remote images with clean neutral vector fallback per media domain. */
 @Composable
 fun SuyoriArtwork(
@@ -110,11 +120,12 @@ fun SuyoriArtwork(
             ArtworkFallbackGlyph(domain = domain, iconSize = iconSize)
         } else {
             val reduceMotion = isReduceMotionEnabled()
-            var loaded by remember(cleanUrl) { mutableStateOf(false) }
+            val alreadyLoaded = remember(cleanUrl) { LoadedArtworkMemory.contains(cleanUrl) }
+            var loaded by remember(cleanUrl) { mutableStateOf(alreadyLoaded) }
             val fadeAlpha by animateFloatAsState(
                 targetValue = if (loaded) alpha else 0f,
                 animationSpec = tween(
-                    durationMillis = if (reduceMotion) 0 else SuyoriMotion.ArtworkFadeMs,
+                    durationMillis = if (reduceMotion || alreadyLoaded) 0 else SuyoriMotion.ArtworkFadeMs,
                     easing = SuyoriMotion.EasingStandard,
                 ),
                 label = "artworkFade",
@@ -123,8 +134,11 @@ fun SuyoriArtwork(
                 model = cleanUrl,
                 contentDescription = contentDescription,
                 contentScale = contentScale,
-                alpha = if (reduceMotion) alpha else fadeAlpha,
-                onSuccess = { loaded = true },
+                alpha = if (reduceMotion || alreadyLoaded) alpha else fadeAlpha,
+                onSuccess = {
+                    LoadedArtworkMemory.markLoaded(cleanUrl)
+                    loaded = true
+                },
                 modifier = Modifier.fillMaxSize(),
                 loading = {
                     Box(Modifier.fillMaxSize().background(SuyoriPalette.SurfaceElevated))

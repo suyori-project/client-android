@@ -101,21 +101,23 @@ fun SplitPrimaryPlayPill(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    val bg = if (enabled) SuyoriPalette.PrimaryBg else SuyoriPalette.SurfaceInteractive
+    val leftShape = RoundedCornerShape(topStart = 23.dp, bottomStart = 23.dp, topEnd = 0.dp, bottomEnd = 0.dp)
+    val rightShape = RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 23.dp, bottomEnd = 23.dp)
     Row(
-        modifier = Modifier
-            .height(46.dp)
-            .clip(CircleShape)
-            .background(if (enabled) SuyoriPalette.PrimaryBg else SuyoriPalette.SurfaceInteractive),
+        modifier = Modifier.height(46.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
             modifier = modifier
                 .fillMaxHeight()
                 .suyoriFocusable(
-                    shape = RoundedCornerShape(topStart = 23.dp, bottomStart = 23.dp),
+                    shape = leftShape,
                     scaleOnFocus = 1.03f,
                     drawOutward = true,
                 )
+                .clip(leftShape)
+                .background(bg)
                 .semantics { role = Role.Button }
                 .clickable(enabled = enabled, onClick = onPlayClick)
                 .padding(start = 20.dp, end = 14.dp),
@@ -138,18 +140,29 @@ fun SplitPrimaryPlayPill(
         }
         Box(
             modifier = Modifier
+                .fillMaxHeight()
                 .width(1.dp)
-                .height(22.dp)
-                .background(SuyoriPalette.PrimaryFg.copy(alpha = 0.22f)),
-        )
+                .background(bg),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(22.dp)
+                    .background(SuyoriPalette.PrimaryFg.copy(alpha = 0.22f)),
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxHeight()
                 .width(42.dp)
-                .suyoriRingFocus(
-                    shape = RoundedCornerShape(topEnd = 23.dp, bottomEnd = 23.dp),
+                .suyoriFocusable(
+                    shape = rightShape,
                     scaleOnFocus = 1.03f,
+                    drawOutward = true,
                 )
+                .clip(rightShape)
+                .background(bg)
                 .semantics { role = Role.Button }
                 .clickable(enabled = enabled, onClick = onVersionsClick),
             contentAlignment = Alignment.Center,

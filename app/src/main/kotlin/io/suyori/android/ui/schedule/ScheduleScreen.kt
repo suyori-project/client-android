@@ -106,7 +106,7 @@ fun ScheduleScreen(
             entries = cachedWeek
             loading = false
         } else {
-            entries = emptyList()
+            // Keep stale schedule entries visible during <150ms revalidation to avoid blanking flashes.
             loading = true
         }
         error = null

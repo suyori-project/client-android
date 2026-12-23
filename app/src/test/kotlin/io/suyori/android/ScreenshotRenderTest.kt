@@ -173,7 +173,7 @@ class ScreenshotRenderTest {
 
     @Test @Config(qualifiers = "w390dp-h844dp-xhdpi") fun homeMobile() = capture("home-mobile") {
         AdaptiveShell(TopDestination.HOME, hideMobileBottomBar = false, onSelect = {}) {
-            HomeScreen("home", ScreenshotFixtures.homeShelves, false, null, {}, {}, {}, {}, {})
+            HomeScreen("home", ScreenshotFixtures.homeShelves, false, null, {}, {}, {}, {}, {}, onOpenVersions = {})
         }
     }
 
@@ -358,7 +358,7 @@ class ScreenshotRenderTest {
         val focus = FocusRequester()
         capture("home-tv", isTv = true, initialFocus = focus) {
             AdaptiveShell(TopDestination.HOME, true, {}) {
-                HomeScreen("home", ScreenshotFixtures.homeShelves, false, null, {}, {}, {}, {}, {}, primaryFocusRequester = focus)
+                HomeScreen("home", ScreenshotFixtures.homeShelves, false, null, {}, {}, {}, {}, {}, primaryFocusRequester = focus, onOpenVersions = {})
             }
         }
     }

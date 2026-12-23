@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -113,15 +114,17 @@ fun LibraryScreen(
     var localRefresh by remember { mutableIntStateOf(0) }
     var requestGen by remember { mutableIntStateOf(0) }
     val scrollKey = "library:${selectedStatus.name}:${selectedDomain?.name ?: "ALL"}"
-    val initialScroll = remember(scrollKey, viewCache) {
-        viewCache?.getScrollPosition(scrollKey) ?: ScrollPosition()
+    val gridState = key(scrollKey) {
+        val initialScroll = remember(scrollKey, viewCache) {
+            viewCache?.getScrollPosition(scrollKey) ?: ScrollPosition()
+        }
+        rememberLazyGridState(
+            initialFirstVisibleItemIndex = initialScroll.firstVisibleItemIndex,
+            initialFirstVisibleItemScrollOffset = initialScroll.firstVisibleItemScrollOffset,
+        )
     }
-    val gridState = rememberLazyGridState(
-        initialFirstVisibleItemIndex = initialScroll.firstVisibleItemIndex,
-        initialFirstVisibleItemScrollOffset = initialScroll.firstVisibleItemScrollOffset,
-    )
 
-    DisposableEffect(scrollKey, viewCache) {
+    DisposableEffect(scrollKey, viewCache, gridState) {
         onDispose {
             viewCache?.putScrollPosition(
                 scrollKey,
@@ -137,8 +140,7 @@ fun LibraryScreen(
             items = cachedPage
             loading = false
         } else {
-            // Preserve live items while switching only if none cached; clear cleanly on cold tab.
-            if (refreshSignal == 0 && localRefresh == 0) items = emptyList()
+            // Keep stale items visible during <150ms revalidation to avoid blanking flashes.
             loading = true
         }
         error = null

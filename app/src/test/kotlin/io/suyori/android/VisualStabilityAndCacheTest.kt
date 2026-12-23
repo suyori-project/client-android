@@ -18,8 +18,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -28,17 +31,35 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import coil3.SingletonImageLoader
 import coil3.annotation.DelicateCoilApi
+import com.sun.net.httpserver.HttpServer
+import io.suyori.android.session.ProfileSync
 import io.suyori.android.session.ProfileViewCacheStore
 import io.suyori.android.session.ScrollPosition
 import io.suyori.android.ui.components.rememberDelayedLoading
 import io.suyori.android.ui.details.TitleDetailsContent
+import io.suyori.android.ui.navigation.AppCoordinator
 import io.suyori.android.ui.streams.StreamSelectorContent
 import io.suyori.android.ui.theme.SuyoriPalette
 import io.suyori.android.ui.theme.SuyoriRadii
 import io.suyori.android.ui.theme.SuyoriTheme
+import io.suyori.core.CanonicalMedia
+import io.suyori.core.CanonicalRef
 import io.suyori.core.EpisodeRef
+import io.suyori.core.LocalizedText
 import io.suyori.core.MediaDomain
+import io.suyori.core.MediaMetadata
+import io.suyori.core.PlaybackPreferences
+import io.suyori.core.Profile
+import io.suyori.core.RenderedShelf
+import io.suyori.core.StreamSelectionMode
+import io.suyori.core.SuyoriConnectClient
 import io.suyori.core.WatchStatus
+import java.net.InetSocketAddress
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -151,12 +172,14 @@ class VisualStabilityAndCacheTest {
         assertTrue(played.isEmpty())
         assertEquals(1, openedVersions.size)
 
-        // Opening episode overflow menu must NOT duplicate Choose version in ALWAYS_CHOOSE mode.
+        // Episode overflow menu retains Choose version in BOTH ALWAYS_CHOOSE and AUTO_PLAY modes.
         rule.onAllNodesWithContentDescription("Episode options")[0].performClick()
         rule.waitForIdle()
-        assertTrue(rule.onAllNodesWithText("Choose version").fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodesWithText("Choose version").fetchSemanticsNodes().isNotEmpty())
         assertTrue(rule.onAllNodesWithText("Mark unwatched").fetchSemanticsNodes().isNotEmpty() ||
             rule.onAllNodesWithText("Mark watched").fetchSemanticsNodes().isNotEmpty())
+        rule.onNodeWithText("Choose version").performClick()
+        assertEquals(2, openedVersions.size)
     }
 
     @Test
@@ -253,4 +276,335 @@ class VisualStabilityAndCacheTest {
 
     @Test @Config(qualifiers = "w1280dp-h720dp-hdpi") fun versionsHeaderCleanOnTv() =
         assertVersionsHeaderNonOverlapping(isTv = true, isPhone = false)
+
+    private fun startLoopbackServer(handler: (path: String, body: String) -> Pair<Int, String>): HttpServer {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.executor = Executors.newCachedThreadPool()
+        server.createContext("/") { exchange ->
+            val path = exchange.requestURI.path
+            val body = exchange.requestBody.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val (status, response) = handler(path, body)
+            val bytes = response.toByteArray(Charsets.UTF_8)
+            exchange.responseHeaders.add("Content-Type", "application/json")
+            exchange.sendResponseHeaders(status, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        return server
+    }
+
+    private fun stopLoopbackServer(server: HttpServer) {
+        server.stop(0)
+        (server.executor as? java.util.concurrent.ExecutorService)?.shutdownNow()
+    }
+
+    private fun multiShelfLayoutJson(prefix: String, count: Int = 6): String {
+        val shelves = (0 until count).joinToString(",") { idx ->
+            val items = (1..3).joinToString(",") { itemIdx ->
+                """
+                {
+                  "ref": { "canonicalId": "$prefix-$idx-$itemIdx", "domain": "MEDIA_DOMAIN_ANIME" },
+                  "metadata": {
+                    "domain": "MEDIA_DOMAIN_ANIME",
+                    "titles": [{ "language": "en", "value": "$prefix Title $idx-$itemIdx" }],
+                    "releaseYear": 2025
+                  }
+                }
+                """.trimIndent()
+            }
+            """{ "shelfId": "$prefix-shelf-$idx", "title": "$prefix Shelf $idx", "items": [$items] }"""
+        }
+        return """{ "shelves": [$shelves] }"""
+    }
+
+    private fun layoutJson(shelfId: String, shelfTitle: String, mediaId: String, mediaTitle: String): String = """
+        {
+          "shelves": [
+            {
+              "shelfId": "$shelfId",
+              "title": "$shelfTitle",
+              "items": [
+                {
+                  "ref": { "canonicalId": "$mediaId", "domain": "MEDIA_DOMAIN_ANIME" },
+                  "metadata": {
+                    "domain": "MEDIA_DOMAIN_ANIME",
+                    "titles": [{ "language": "en", "value": "$mediaTitle" }],
+                    "releaseYear": 2025,
+                    "totalEpisodes": 12
+                  }
+                }
+              ]
+            }
+          ]
+        }
+    """.trimIndent()
+
+    private fun mediaDetailJson(mediaId: String, mediaTitle: String): String = """
+        {
+          "media": {
+            "ref": { "canonicalId": "$mediaId", "domain": "MEDIA_DOMAIN_ANIME" },
+            "metadata": {
+              "domain": "MEDIA_DOMAIN_ANIME",
+              "titles": [{ "language": "en", "value": "$mediaTitle" }],
+              "releaseYear": 2025,
+              "totalEpisodes": 2
+            }
+          },
+          "episodes": [
+            {
+              "episodeRef": { "canonicalEpisodeId": "$mediaId-ep-1", "episodeNumber": 1, "seasonNumber": 1 },
+              "titles": [{ "language": "en", "value": "Departure" }]
+            },
+            {
+              "episodeRef": { "canonicalEpisodeId": "$mediaId-ep-2", "episodeNumber": 2, "seasonNumber": 1 },
+              "titles": [{ "language": "en", "value": "Signal" }]
+            }
+          ]
+        }
+    """.trimIndent()
+
+    private fun testProfile(
+        server: HttpServer,
+        profileId: String = "profile-l3",
+        streamSelectionMode: StreamSelectionMode = StreamSelectionMode.STREAM_SELECTION_MODE_ALWAYS_CHOOSE,
+    ): Pair<ProfileSync, Profile> {
+        val port = server.address.port
+        val client = SuyoriConnectClient(baseUrl = "http://127.0.0.1:$port", accessToken = "test-token")
+        val sync = ProfileSync(RuntimeEnvironment.getApplication(), client, userId = "user-l3", profileId = profileId)
+        val profile = Profile(
+            profileId = profileId,
+            userId = "user-l3",
+            name = "Tester",
+            isDefault = true,
+            playbackPreferences = PlaybackPreferences(streamSelectionMode = streamSelectionMode),
+        )
+        return sync to profile
+    }
+
+    private fun syntheticShelf(prefix: String, index: Int): RenderedShelf = RenderedShelf(
+        shelfId = "$prefix-shelf-$index",
+        title = "$prefix Shelf $index",
+        items = (1..3).map { itemIdx ->
+            CanonicalMedia(
+                ref = CanonicalRef(canonicalId = "$prefix-$index-$itemIdx", domain = MediaDomain.MEDIA_DOMAIN_ANIME),
+                metadata = MediaMetadata(
+                    domain = MediaDomain.MEDIA_DOMAIN_ANIME,
+                    titles = listOf(LocalizedText("en", "$prefix Title $index-$itemIdx")),
+                    releaseYear = 2025,
+                ),
+            )
+        },
+    )
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-xhdpi")
+    fun outOfOrderResponsesNeverOverwriteFreshContentOrShiftHeroControls() {
+        val homeRequested = CountDownLatch(1)
+        val releaseHome = CountDownLatch(1)
+        val server = startLoopbackServer { path, body ->
+            when {
+                path == "/suyori.api.v1.ViewService/GetLayout" && body.contains("\"anime_home\"") ->
+                    200 to layoutJson("anime-fresh", "Anime Shelf Fresh", "anime-1", "Fresh Anime Title")
+                path == "/suyori.api.v1.ViewService/GetLayout" && body.contains("\"home\"") -> {
+                    homeRequested.countDown()
+                    releaseHome.await(5, TimeUnit.SECONDS)
+                    200 to layoutJson("home-stale", "Stale Home Shelf", "home-1", "Stale Home Title")
+                }
+                else -> 200 to "{}"
+            }
+        }
+        try {
+            val (sync, profile) = testProfile(server, profileId = "profile-ooo")
+            rule.setContent {
+                SuyoriTheme(isTv = false) {
+                    AppCoordinator(
+                        profile = sync,
+                        activeProfile = profile,
+                        allProfiles = listOf(profile),
+                        tv = false,
+                        onSwitchProfile = {},
+                        onProfileUpdated = {},
+                        onSignOut = {},
+                    )
+                }
+            }
+            assertTrue("Initial home layout request did not arrive", homeRequested.await(5, TimeUnit.SECONDS))
+
+            // Switch to Anime before the slow home request finishes.
+            rule.onNodeWithText("Anime").performClick()
+            rule.waitUntil(timeoutMillis = 5_000L) {
+                rule.onAllNodesWithText("Anime Shelf Fresh").fetchSemanticsNodes().isNotEmpty()
+            }
+            val detailsBoundsBefore = rule.onNodeWithContentDescription("Details").getUnclippedBoundsInRoot()
+
+            // Release the delayed stale home response and verify it is ignored with zero displacement.
+            releaseHome.countDown()
+            Thread.sleep(250L)
+            rule.waitForIdle()
+            assertTrue(rule.onAllNodesWithText("Anime Shelf Fresh").fetchSemanticsNodes().isNotEmpty())
+            assertTrue(rule.onAllNodesWithText("Stale Home Shelf").fetchSemanticsNodes().isEmpty())
+            assertTrue(rule.onAllNodesWithText("Stale Home Title").fetchSemanticsNodes().isEmpty())
+
+            val detailsBoundsAfter = rule.onNodeWithContentDescription("Details").getUnclippedBoundsInRoot()
+            assertTrue(
+                "Hero Details button shifted vertically ($detailsBoundsBefore -> $detailsBoundsAfter)",
+                abs(detailsBoundsAfter.top.value - detailsBoundsBefore.top.value) <= 1f,
+            )
+        } finally {
+            releaseHome.countDown()
+            stopLoopbackServer(server)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-xhdpi")
+    fun keyedTabSwitchAndBackNavigationRestoreScrollWithoutSkeletonFlash() {
+        val homeShelves = (0..5).map { syntheticShelf("Home", it) }
+        val animeShelves = (0..5).map { syntheticShelf("Anime", it) }
+        val cache = ProfileViewCacheStore.forProfile("profile-scroll")
+        cache.putHomeShelves("home", homeShelves)
+        cache.putScrollPosition("home:home", ScrollPosition(firstVisibleItemIndex = 3, firstVisibleItemScrollOffset = 0))
+        cache.putHomeShelves("anime_home", animeShelves)
+        cache.putScrollPosition("home:anime_home", ScrollPosition(firstVisibleItemIndex = 0, firstVisibleItemScrollOffset = 0))
+        val targetMediaId = homeShelves[2].items.first().ref!!.canonicalId
+
+        val server = startLoopbackServer { path, body ->
+            when {
+                path == "/suyori.api.v1.ViewService/GetLayout" && body.contains("\"anime_home\"") -> {
+                    Thread.sleep(250L)
+                    200 to multiShelfLayoutJson("Anime")
+                }
+                path == "/suyori.api.v1.ViewService/GetLayout" -> {
+                    Thread.sleep(250L)
+                    200 to multiShelfLayoutJson("Home")
+                }
+                path == "/suyori.api.v1.MediaService/GetMedia" ->
+                    200 to mediaDetailJson(targetMediaId, "Home Title 2-1")
+                else -> 200 to "{}"
+            }
+        }
+        try {
+            val (sync, profile) = testProfile(server, profileId = "profile-scroll")
+            rule.setContent {
+                SuyoriTheme(isTv = false) {
+                    AppCoordinator(
+                        profile = sync,
+                        activeProfile = profile,
+                        allProfiles = listOf(profile),
+                        tv = false,
+                        onSwitchProfile = {},
+                        onProfileUpdated = {},
+                        onSignOut = {},
+                    )
+                }
+            }
+            rule.waitForIdle()
+            // Cached home renders immediately at saved index 3 (Home Shelf 2 visible), not index 0.
+            assertTrue(rule.onAllNodesWithText("Home Shelf 2").fetchSemanticsNodes().isNotEmpty())
+            assertTrue(rule.onAllNodesWithText("Home Shelf 0").fetchSemanticsNodes().isEmpty())
+
+            // Switching to Anime uses a separate keyed scroll state starting at index 0.
+            rule.onNodeWithText("Anime").performClick()
+            rule.waitForIdle()
+            assertTrue(rule.onAllNodesWithText("Anime Shelf 0").fetchSemanticsNodes().isNotEmpty())
+
+            // Switching back to All restores Home's saved scroll position without blanking.
+            rule.onNodeWithText("All").performClick()
+            rule.waitForIdle()
+            assertTrue(rule.onAllNodesWithText("Home Shelf 2").fetchSemanticsNodes().isNotEmpty())
+
+            // Opening Title Details from a poster card and pressing Back restores Home scroll immediately.
+            rule.onAllNodes(hasText("Home Title 2-1") and hasClickAction())[0].performClick()
+            rule.waitUntil(timeoutMillis = 5_000L) {
+                rule.onAllNodesWithText("Play Episode 1").fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onNodeWithContentDescription("Back").performClick()
+            rule.waitForIdle()
+            assertTrue(rule.onAllNodesWithText("Home Shelf 2").fetchSemanticsNodes().isNotEmpty())
+        } finally {
+            stopLoopbackServer(server)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-xhdpi")
+    fun cardClickOpensDetailsWithoutResolveAndStreamSelectorCallsOnlyListOptions() {
+        val recordedPaths = CopyOnWriteArrayList<String>()
+        val server = startLoopbackServer { path, _ ->
+            recordedPaths.add(path)
+            when (path) {
+                "/suyori.api.v1.ViewService/GetLayout" ->
+                    200 to layoutJson("trending", "Trending", "media-odyssey", "Test Odyssey")
+                "/suyori.api.v1.MediaService/GetMedia" ->
+                    200 to mediaDetailJson("media-odyssey", "Test Odyssey")
+                "/suyori.api.v1.PlaybackService/ListPlaybackOptions" ->
+                    200 to """
+                        {
+                          "options": [
+                            {
+                              "optionId": "opt-1",
+                              "releaseTitle": "Test.Odyssey.S01E01.1080p.HEVC",
+                              "totalScore": 95,
+                              "availability": "AVAILABILITY_STATE_INSTANT_CACHED",
+                              "predictedMode": "DELIVERY_MODE_DIRECT_STREAM",
+                              "height": 1080,
+                              "videoCodec": "hevc",
+                              "audioCodec": "aac"
+                            }
+                          ]
+                        }
+                    """.trimIndent()
+                "/suyori.api.v1.PlaybackService/ResolvePlayback" ->
+                    500 to """{"code":"internal"}"""
+                else -> 200 to "{}"
+            }
+        }
+        try {
+            val (sync, profile) = testProfile(
+                server,
+                profileId = "profile-rpc-boundary",
+                streamSelectionMode = StreamSelectionMode.STREAM_SELECTION_MODE_ALWAYS_CHOOSE,
+            )
+            rule.setContent {
+                SuyoriTheme(isTv = false) {
+                    AppCoordinator(
+                        profile = sync,
+                        activeProfile = profile,
+                        allProfiles = listOf(profile),
+                        tv = false,
+                        onSwitchProfile = {},
+                        onProfileUpdated = {},
+                        onSignOut = {},
+                    )
+                }
+            }
+            rule.waitUntil(timeoutMillis = 5_000L) {
+                rule.onAllNodes(hasText("Test Odyssey") and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
+            }
+            recordedPaths.clear()
+
+            // Clicking a media card opens Title Details and triggers ONLY GetMedia.
+            rule.onAllNodes(hasText("Test Odyssey") and hasClickAction())[0].performClick()
+            rule.waitUntil(timeoutMillis = 5_000L) {
+                rule.onAllNodesWithText("Play Episode 1").fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals(
+                listOf("/suyori.api.v1.MediaService/GetMedia"),
+                recordedPaths.filter { it.startsWith("/suyori.api.v1.") },
+            )
+
+            // Opening Versions in ALWAYS_CHOOSE mode calls ONLY ListPlaybackOptions (0 ResolvePlayback).
+            recordedPaths.clear()
+            rule.onNodeWithText("Play Episode 1").performClick()
+            rule.waitUntil(timeoutMillis = 5_000L) {
+                rule.onAllNodesWithTag("versions-header").fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals(
+                listOf("/suyori.api.v1.PlaybackService/ListPlaybackOptions"),
+                recordedPaths.filter { it.startsWith("/suyori.api.v1.") },
+            )
+        } finally {
+            stopLoopbackServer(server)
+        }
+    }
 }
