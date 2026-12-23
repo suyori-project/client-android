@@ -1,6 +1,8 @@
 package io.suyori.android.ui.components
 
 import android.content.Context
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -14,6 +16,10 @@ import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,6 +38,7 @@ import coil3.compose.SubcomposeAsyncImage
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import io.suyori.android.ui.theme.SuyoriMotion
 import io.suyori.android.ui.theme.SuyoriPalette
 import io.suyori.android.ui.theme.SuyoriRadii
 import io.suyori.core.MediaDomain
@@ -80,6 +87,16 @@ object SuyoriImageLoader {
     }
 }
 
+/** Bounded memory set so already-loaded artwork renders immediately without re-fading on back-nav. */
+private object LoadedArtworkMemory {
+    private val seen = object : LinkedHashMap<String, Boolean>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean = size > 256
+    }
+
+    @Synchronized fun contains(url: String): Boolean = seen.containsKey(url)
+    @Synchronized fun markLoaded(url: String) { seen[url] = true }
+}
+
 /** Artwork primitive rendering remote images with clean neutral vector fallback per media domain. */
 @Composable
 fun SuyoriArtwork(
@@ -102,11 +119,26 @@ fun SuyoriArtwork(
         if (cleanUrl == null) {
             ArtworkFallbackGlyph(domain = domain, iconSize = iconSize)
         } else {
+            val reduceMotion = isReduceMotionEnabled()
+            val alreadyLoaded = remember(cleanUrl) { LoadedArtworkMemory.contains(cleanUrl) }
+            var loaded by remember(cleanUrl) { mutableStateOf(alreadyLoaded) }
+            val fadeAlpha by animateFloatAsState(
+                targetValue = if (loaded) alpha else 0f,
+                animationSpec = tween(
+                    durationMillis = if (reduceMotion || alreadyLoaded) 0 else SuyoriMotion.ArtworkFadeMs,
+                    easing = SuyoriMotion.EasingStandard,
+                ),
+                label = "artworkFade",
+            )
             SubcomposeAsyncImage(
                 model = cleanUrl,
                 contentDescription = contentDescription,
                 contentScale = contentScale,
-                alpha = alpha,
+                alpha = if (reduceMotion || alreadyLoaded) alpha else fadeAlpha,
+                onSuccess = {
+                    LoadedArtworkMemory.markLoaded(cleanUrl)
+                    loaded = true
+                },
                 modifier = Modifier.fillMaxSize(),
                 loading = {
                     Box(Modifier.fillMaxSize().background(SuyoriPalette.SurfaceElevated))

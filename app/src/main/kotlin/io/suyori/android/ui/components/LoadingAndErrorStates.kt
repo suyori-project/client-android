@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -27,8 +28,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,8 +43,31 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.suyori.android.ui.theme.SuyoriMotion
 import io.suyori.android.ui.theme.SuyoriPalette
 import io.suyori.android.ui.theme.SuyoriRadii
+import kotlinx.coroutines.delay
+
+/**
+ * Suppresses loading skeletons/spinners for fast requests finishing under [delayMs] (150ms)
+ * so cached or low-latency loads never flash transient chrome.
+ */
+@Composable
+fun rememberDelayedLoading(
+    loading: Boolean,
+    delayMs: Long = SuyoriMotion.SkeletonDelayMs,
+): Boolean {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(loading, delayMs) {
+        if (!loading) {
+            visible = false
+        } else {
+            delay(delayMs)
+            visible = true
+        }
+    }
+    return loading && visible
+}
 
 @Composable
 internal fun isReduceMotionEnabled(): Boolean {
@@ -143,20 +170,172 @@ fun HomeLoadingSkeleton(isTv: Boolean) {
     val color = rememberSkeletonColor()
     Column(
         modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(26.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (isTv) 380.dp else 360.dp)
+                .background(color),
+        )
+        Column(
+            modifier = Modifier.padding(horizontal = if (isTv) 32.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(26.dp),
+        ) {
+            PosterShelfSkeleton(cardWidth = if (isTv) 160 else 110, count = if (isTv) 7 else 3)
+            PosterShelfSkeleton(cardWidth = if (isTv) 160 else 110, count = if (isTv) 7 else 3)
+        }
+    }
+}
+
+/** Exact-geometry skeleton matching `TitleHeroHeader` and episode rows to prevent layout shifts. */
+@Composable
+fun TitleDetailsLoadingSkeleton(
+    isTv: Boolean,
+    isCompactPhone: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val color = rememberSkeletonColor()
+    val backdropHeight = if (isCompactPhone) 320.dp else 440.dp
+    val horizontalPad = if (isTv) 32.dp else 20.dp
+    Column(
+        modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(if (isTv) 420.dp else 360.dp)
+                .height(backdropHeight)
                 .background(color),
         )
         Column(
-            modifier = Modifier.padding(horizontal = if (isTv) 32.dp else 16.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
+            modifier = Modifier.padding(horizontal = horizontalPad),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            PosterShelfSkeleton(cardWidth = if (isTv) 160 else 112, count = if (isTv) 7 else 3)
-            PosterShelfSkeleton(cardWidth = if (isTv) 160 else 112, count = if (isTv) 7 else 3)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.55f)
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(SuyoriRadii.Xs))
+                    .background(color),
+            )
+            repeat(2) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(104.dp)
+                        .clip(RoundedCornerShape(SuyoriRadii.Lg))
+                        .background(color),
+                )
+            }
+        }
+    }
+}
+
+/** Exact-geometry skeleton matching `LibraryScreen` poster grid cells. */
+@Composable
+fun LibraryGridSkeleton(
+    columns: Int,
+    horizontalPad: Dp,
+    spacing: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val color = rememberSkeletonColor()
+    Column(
+        modifier = modifier.fillMaxWidth().padding(horizontal = horizontalPad, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        repeat(2) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+            ) {
+                repeat(columns) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(2f / 3f)
+                                .clip(RoundedCornerShape(SuyoriRadii.Md))
+                                .background(color),
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.78f)
+                                .height(14.dp)
+                                .clip(RoundedCornerShape(SuyoriRadii.Xs))
+                                .background(color),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Exact-geometry skeleton matching `ScheduleScreen` agenda or 7-column week grid. */
+@Composable
+fun ScheduleLoadingSkeleton(
+    isCompactPhone: Boolean,
+    horizontalPad: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val color = rememberSkeletonColor()
+    if (isCompactPhone) {
+        Column(
+            modifier = modifier.fillMaxWidth().padding(horizontal = horizontalPad),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                repeat(7) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp)
+                            .clip(RoundedCornerShape(SuyoriRadii.Md))
+                            .background(color),
+                    )
+                }
+            }
+            repeat(3) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(84.dp)
+                        .clip(RoundedCornerShape(SuyoriRadii.Lg))
+                        .background(color),
+                )
+            }
+        }
+    } else {
+        Row(
+            modifier = modifier.fillMaxWidth().padding(horizontal = horizontalPad),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            repeat(7) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(SuyoriRadii.Md))
+                            .background(color),
+                    )
+                    repeat(2) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp)
+                                .clip(RoundedCornerShape(SuyoriRadii.Md))
+                                .background(color),
+                        )
+                    }
+                }
+            }
         }
     }
 }

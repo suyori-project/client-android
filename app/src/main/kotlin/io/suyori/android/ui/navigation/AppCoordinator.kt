@@ -5,11 +5,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -22,7 +24,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.suyori.android.bridge.deviceCapabilities
 import io.suyori.android.session.ProfileSync
+import io.suyori.android.session.ProfileViewCacheStore
+import io.suyori.android.session.ScrollPosition
 import io.suyori.android.ui.auth.OidcCallback
 import io.suyori.android.ui.components.SuyoriToastBanner
 import io.suyori.android.ui.details.TitleDetailsScreen
@@ -34,6 +39,7 @@ import io.suyori.android.ui.player.PlayerScreen
 import io.suyori.android.ui.schedule.ScheduleScreen
 import io.suyori.android.ui.theme.SuyoriMotion
 import io.suyori.core.CanonicalMedia
+import io.suyori.core.ClientCapabilities
 import io.suyori.core.EpisodeMetadata
 import io.suyori.core.EpisodeRef
 import io.suyori.core.GetLayoutRequest
@@ -61,18 +67,23 @@ fun AppCoordinator(
     onSignOut: () -> Unit,
     callback: OidcCallback? = null,
     consumeCallback: () -> Unit = {},
+    capabilitiesProvider: () -> ClientCapabilities = { deviceCapabilities(tv) },
 ) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val queueStatus by profile.status.collectAsState()
+    val viewCache = remember(profile.profileId) { ProfileViewCacheStore.forProfile(profile.profileId) }
+    val alwaysChooseStream = activeProfile.playbackPreferences?.streamSelectionMode ==
+        StreamSelectionMode.STREAM_SELECTION_MODE_ALWAYS_CHOOSE
 
     var currentTab by remember { mutableStateOf(TopDestination.HOME) }
     val detailsStack = remember { mutableStateListOf<String>() }
     var homePlacement by remember { mutableStateOf("home") }
-    var shelves by remember { mutableStateOf<List<RenderedShelf>>(emptyList()) }
-    var homeLoading by remember { mutableStateOf(true) }
+    var shelves by remember { mutableStateOf(viewCache.getHomeShelves("home").orEmpty()) }
+    var homeLoading by remember { mutableStateOf(shelves.isEmpty()) }
     var homeError by remember { mutableStateOf<String?>(null) }
+    var homeRequestGen by remember { mutableIntStateOf(0) }
     var refreshSignal by remember { mutableIntStateOf(0) }
     var toast by remember { mutableStateOf<String?>(null) }
     var autoNextEnabled by remember { mutableStateOf(true) }
@@ -104,6 +115,7 @@ fun AppCoordinator(
             setAcquireState = { acquireState = it },
             onToast = ::showToast,
             onReleasePlayer = ::releasePlayer,
+            capabilitiesProvider = capabilitiesProvider,
         )
     }
 
@@ -130,22 +142,38 @@ fun AppCoordinator(
     }
 
     LaunchedEffect(profile) {
-        profile.libraryChanges.collect { refreshSignal++ }
+        profile.libraryChanges.collect {
+            viewCache.invalidateLibrary()
+            refreshSignal++
+        }
     }
 
     LaunchedEffect(homePlacement, refreshSignal) {
-        homeLoading = shelves.isEmpty()
+        val gen = ++homeRequestGen
+        val cachedShelves = viewCache.getHomeShelves(homePlacement)
+        if (cachedShelves != null) {
+            shelves = cachedShelves
+            homeLoading = false
+        } else {
+            homeLoading = shelves.isEmpty()
+        }
         homeError = null
         try {
-            shelves = withContext(Dispatchers.IO) {
+            val loaded = withContext(Dispatchers.IO) {
                 profile.client.views.getLayout(GetLayoutRequest(profile.profileId, homePlacement, 20)).shelves
             }
+            if (gen != homeRequestGen) return@LaunchedEffect
+            viewCache.putHomeShelves(homePlacement, loaded)
+            shelves = loaded
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            homeError = "Check your connection and try again."
+            if (gen == homeRequestGen && (cachedShelves == null || shelves.isEmpty())) {
+                shelves = emptyList()
+                homeError = "Check your connection and try again."
+            }
         } finally {
-            homeLoading = false
+            if (gen == homeRequestGen) homeLoading = false
         }
     }
 
@@ -178,11 +206,13 @@ fun AppCoordinator(
         }
     }
 
-    fun resumeFromCard(media: CanonicalMedia) {
+    fun resumeFromCard(media: CanonicalMedia, forceVersions: Boolean = false) {
         val mediaId = media.ref?.canonicalId ?: return
         scope.launch {
             runCatching {
-                withContext(Dispatchers.IO) { profile.client.media.getMedia(GetMediaRequest(profile.profileId, mediaId)) }
+                viewCache.getMediaDetail(mediaId) ?: withContext(Dispatchers.IO) {
+                    profile.client.media.getMedia(GetMediaRequest(profile.profileId, mediaId))
+                }.also { viewCache.putMediaDetail(mediaId, it) }
             }.onSuccess { detail ->
                 val full = detail.media ?: media
                 val watched = full.profileEntry?.watchedEpisodeIds?.toSet().orEmpty()
@@ -190,7 +220,11 @@ fun AppCoordinator(
                     val eid = ep.episodeRef?.canonicalEpisodeId ?: return@firstOrNull false
                     eid !in watched
                 } ?: detail.episodes.firstOrNull()
-                requestPlay(full, nextEp?.episodeRef, detail.episodes)
+                if (forceVersions) {
+                    playback.openStreamSelector(full, nextEp?.episodeRef, detail.episodes)
+                } else {
+                    requestPlay(full, nextEp?.episodeRef, detail.episodes)
+                }
             }.onFailure {
                 showToast("Couldn't open title")
             }
@@ -261,7 +295,13 @@ fun AppCoordinator(
                 currentTab = dest
                 dest.placement?.let { place ->
                     if (homePlacement != place) {
-                        shelves = emptyList()
+                        val cachedPlace = viewCache.getHomeShelves(place)
+                        if (cachedPlace != null) {
+                            shelves = cachedPlace
+                            homeLoading = false
+                        } else {
+                            homeLoading = true
+                        }
                         homePlacement = place
                     }
                 }
@@ -272,6 +312,8 @@ fun AppCoordinator(
                     profile = profile,
                     canonicalMediaId = activeDetailId,
                     refreshSignal = refreshSignal,
+                    alwaysChooseStream = alwaysChooseStream,
+                    viewCache = viewCache,
                     onBack = { if (detailsStack.isNotEmpty()) detailsStack.removeAt(detailsStack.lastIndex) },
                     onPlay = { media, ep, eps -> requestPlay(media, ep, eps) },
                     onOpenVersions = { media, ep, eps -> playback.openStreamSelector(media, ep, eps) },
@@ -293,28 +335,58 @@ fun AppCoordinator(
                 )
             } else {
                 when (currentTab) {
-                    TopDestination.HOME, TopDestination.ANIME, TopDestination.SHOWS, TopDestination.MOVIES -> HomeScreen(
-                        activePlacement = homePlacement,
-                        shelves = shelves,
-                        loading = homeLoading,
-                        error = homeError,
-                        onSelectPlacement = { place ->
-                            if (homePlacement != place) shelves = emptyList()
-                            homePlacement = place
-                        },
-                        onOpenDetails = { media -> media.ref?.canonicalId?.takeIf { it.isNotBlank() }?.let(detailsStack::add) },
-                        onResume = ::resumeFromCard,
-                        onOpenSearch = { currentTab = TopDestination.SEARCH },
-                        onRetry = { refreshSignal++ },
-                    )
+                    TopDestination.HOME, TopDestination.ANIME, TopDestination.SHOWS, TopDestination.MOVIES -> key(homePlacement) {
+                        val savedHomeScroll = remember(homePlacement, viewCache) {
+                            viewCache.getScrollPosition("home:$homePlacement")
+                        }
+                        val homeListState = rememberLazyListState(
+                            initialFirstVisibleItemIndex = savedHomeScroll.firstVisibleItemIndex,
+                            initialFirstVisibleItemScrollOffset = savedHomeScroll.firstVisibleItemScrollOffset,
+                        )
+                        DisposableEffect(homePlacement, viewCache) {
+                            onDispose {
+                                viewCache.putScrollPosition(
+                                    "home:$homePlacement",
+                                    ScrollPosition(homeListState.firstVisibleItemIndex, homeListState.firstVisibleItemScrollOffset),
+                                )
+                            }
+                        }
+                        HomeScreen(
+                            activePlacement = homePlacement,
+                            shelves = shelves,
+                            loading = homeLoading,
+                            error = homeError,
+                            alwaysChooseStream = alwaysChooseStream,
+                            listState = homeListState,
+                            onOpenVersions = { media -> resumeFromCard(media, forceVersions = true) },
+                            onSelectPlacement = { place ->
+                                if (homePlacement != place) {
+                                    val cachedPlace = viewCache.getHomeShelves(place)
+                                    if (cachedPlace != null) {
+                                        shelves = cachedPlace
+                                        homeLoading = false
+                                    } else {
+                                        homeLoading = true
+                                    }
+                                }
+                                homePlacement = place
+                            },
+                            onOpenDetails = { media -> media.ref?.canonicalId?.takeIf { it.isNotBlank() }?.let(detailsStack::add) },
+                            onResume = { media -> resumeFromCard(media) },
+                            onOpenSearch = { currentTab = TopDestination.SEARCH },
+                            onRetry = { refreshSignal++ },
+                        )
+                    }
                     TopDestination.CALENDAR -> ScheduleScreen(
                         profile = profile,
+                        viewCache = viewCache,
                         onOpenDetails = { mediaId -> detailsStack.add(mediaId) },
                     )
                     TopDestination.LIBRARY -> LibraryScreen(
                         profile = profile,
                         pendingOfflineMutations = queueStatus.pending,
                         refreshSignal = refreshSignal,
+                        viewCache = viewCache,
                         onOpenDetails = { media -> media.ref?.canonicalId?.takeIf { it.isNotBlank() }?.let(detailsStack::add) },
                         onOpenSearch = { currentTab = TopDestination.SEARCH },
                         onToast = ::showToast,
@@ -330,9 +402,15 @@ fun AppCoordinator(
                         pendingOfflineMutations = queueStatus.pending,
                         callback = callback,
                         consumeCallback = consumeCallback,
-                        onSwitchProfile = onSwitchProfile,
+                        onSwitchProfile = { next ->
+                            ProfileViewCacheStore.clearProfile(profile.profileId)
+                            onSwitchProfile(next)
+                        },
                         onProfileUpdated = onProfileUpdated,
-                        onSignOut = onSignOut,
+                        onSignOut = {
+                            ProfileViewCacheStore.clearProfile(profile.profileId)
+                            onSignOut()
+                        },
                         onToast = ::showToast,
                     )
                 }

@@ -71,8 +71,10 @@ object SuyoriPalette {
     val SkipSegment = Color(0xFFFBBF24)
 
     // Modal backdrop & overlays
-    val ModalBackdrop = Color(0xBD09090B)
-    val RailOverlay = Color(0xEB121216)
+    val ModalBackdrop = Color(0xD909090B)
+    val SurfaceFrostedModal = Color(0xF5121216)
+    val StickyHeaderBg = Color(0xFC121216)
+    val RailOverlay = Color(0xF5121216)
     val Transparent = Color(0x00000000)
     val QrDark = Color(0xFF09090B)
     val PagerInactive = Color(0x55FFFFFF)
@@ -157,9 +159,11 @@ object SuyoriSpacing {
 }
 
 object SuyoriMotion {
-    const val FastMs = 120
+    const val FastMs = 150
     const val NormalMs = 180
-    const val SlowMs = 280
+    const val SlowMs = 240
+    const val ArtworkFadeMs = 180
+    const val SkeletonDelayMs = 150L
     const val PlayerHudAutoHideMs = 2800L
     const val ToastDurationMs = 3000L
     val EasingStandard = CubicBezierEasing(0.2f, 0f, 0f, 1f)

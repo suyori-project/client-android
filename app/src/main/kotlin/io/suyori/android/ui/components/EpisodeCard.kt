@@ -19,11 +19,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,7 +53,7 @@ private val episodeDateFormatter = DateTimeFormatter.ofPattern("d MMM yyyy")
 
 /**
  * Canonical 16:9 episode card with watched dimming, filler/recap tags,
- * next-unwatched emphasis, and trailing Versions override icon button.
+ * next-unwatched emphasis, and mode-aware overflow menu (`Choose version` shown only in AUTO_PLAY).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -61,7 +68,9 @@ fun EpisodeCard(
     onToggleWatched: () -> Unit,
     modifier: Modifier = Modifier,
     compactHorizontal: Boolean = false,
+    alwaysChooseStream: Boolean = false,
 ) {
+    var menuOpen by remember { mutableStateOf(false) }
     val ref = episode.episodeRef
     val epNumber = ref?.episodeNumber ?: 0
     val epTitle = episode.primaryTitle()?.let { "Ep $epNumber · $it" } ?: "Episode $epNumber"
@@ -184,18 +193,51 @@ fun EpisodeCard(
             }
         }
 
-        IconButton(
-            onClick = onOpenVersions,
-            modifier = Modifier
-                .size(SuyoriSpacing.MinTouchTarget)
-                .suyoriRingFocus(shape = CircleShape),
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Layers,
-                contentDescription = "Versions",
-                tint = SuyoriPalette.TextSecondary,
-                modifier = Modifier.size(20.dp),
-            )
+        Box {
+            IconButton(
+                onClick = { menuOpen = true },
+                modifier = Modifier
+                    .size(SuyoriSpacing.MinTouchTarget)
+                    .suyoriRingFocus(shape = CircleShape),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.MoreVert,
+                    contentDescription = "Episode options",
+                    tint = SuyoriPalette.TextSecondary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            DropdownMenu(
+                expanded = menuOpen,
+                onDismissRequest = { menuOpen = false },
+                containerColor = SuyoriPalette.SurfaceOverlay,
+            ) {
+                DropdownMenuItem(
+                    text = { Text("Choose version", color = SuyoriPalette.TextPrimary) },
+                    leadingIcon = {
+                        Icon(Icons.Outlined.Layers, contentDescription = null, tint = SuyoriPalette.TextSecondary)
+                    },
+                    onClick = {
+                        menuOpen = false
+                        onOpenVersions()
+                    },
+                )
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = if (watched) "Mark unwatched" else "Mark watched",
+                            color = SuyoriPalette.TextPrimary,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(Icons.Outlined.Check, contentDescription = null, tint = SuyoriPalette.TextSecondary)
+                    },
+                    onClick = {
+                        menuOpen = false
+                        onToggleWatched()
+                    },
+                )
+            }
         }
     }
 }

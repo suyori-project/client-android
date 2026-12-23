@@ -8,9 +8,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -23,9 +25,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.unit.dp
 import io.suyori.android.session.ProfileSync
+import io.suyori.android.session.ProfileViewCache
+import io.suyori.android.session.ScrollPosition
 import io.suyori.android.ui.components.ErrorRetryState
 import io.suyori.android.ui.components.FrostedIconButton
-import io.suyori.android.ui.components.HomeLoadingSkeleton
+import io.suyori.android.ui.components.TitleDetailsLoadingSkeleton
+import io.suyori.android.ui.components.rememberDelayedLoading
 import io.suyori.android.ui.library.LibraryEditorSheet
 import io.suyori.android.ui.theme.LocalSuyoriFormFactor
 import io.suyori.android.ui.theme.SuyoriPalette
@@ -59,35 +64,60 @@ fun TitleDetailsScreen(
     onToggleEpisodeWatched: (CanonicalMedia, EpisodeRef, Boolean) -> Unit,
     onToast: (String) -> Unit,
     modifier: Modifier = Modifier,
+    alwaysChooseStream: Boolean = false,
+    viewCache: ProfileViewCache? = null,
 ) {
     val formFactor = LocalSuyoriFormFactor.current
     val scope = rememberCoroutineScope()
-    var media by remember(canonicalMediaId) { mutableStateOf<CanonicalMedia?>(null) }
-    var episodes by remember(canonicalMediaId) { mutableStateOf<List<EpisodeMetadata>>(emptyList()) }
-    var relations by remember(canonicalMediaId) { mutableStateOf<List<CanonicalMediaRelation>>(emptyList()) }
-    var loading by remember(canonicalMediaId) { mutableStateOf(true) }
+    val cached = remember(canonicalMediaId, viewCache) { viewCache?.getMediaDetail(canonicalMediaId) }
+    var media by remember(canonicalMediaId) { mutableStateOf(cached?.media) }
+    var episodes by remember(canonicalMediaId) { mutableStateOf(cached?.episodes.orEmpty()) }
+    var relations by remember(canonicalMediaId) { mutableStateOf(cached?.relations.orEmpty()) }
+    var loading by remember(canonicalMediaId) { mutableStateOf(cached == null) }
     var error by remember(canonicalMediaId) { mutableStateOf<String?>(null) }
     var retryToken by remember { mutableIntStateOf(0) }
+    var requestGen by remember { mutableIntStateOf(0) }
     var showEditor by remember { mutableStateOf(false) }
     var expandSynopsis by remember(canonicalMediaId) { mutableStateOf(false) }
     val primaryFocus = remember { FocusRequester() }
+    val initialScroll = remember(canonicalMediaId, viewCache) {
+        viewCache?.getScrollPosition("detail:$canonicalMediaId") ?: ScrollPosition()
+    }
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = initialScroll.firstVisibleItemIndex,
+        initialFirstVisibleItemScrollOffset = initialScroll.firstVisibleItemScrollOffset,
+    )
+
+    DisposableEffect(canonicalMediaId, viewCache) {
+        onDispose {
+            viewCache?.putScrollPosition(
+                "detail:$canonicalMediaId",
+                ScrollPosition(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset),
+            )
+        }
+    }
 
     LaunchedEffect(canonicalMediaId, refreshSignal, retryToken) {
+        val gen = ++requestGen
         loading = media == null
         error = null
         try {
             val detail = withContext(Dispatchers.IO) {
                 profile.client.media.getMedia(GetMediaRequest(profile.profileId, canonicalMediaId))
             }
+            if (gen != requestGen) return@LaunchedEffect
+            viewCache?.putMediaDetail(canonicalMediaId, detail)
             media = detail.media
             episodes = detail.episodes
             relations = detail.relations
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            error = "Check your connection and try again."
+            if (gen == requestGen && media == null) {
+                error = "Check your connection and try again."
+            }
         } finally {
-            loading = false
+            if (gen == requestGen) loading = false
         }
     }
 
@@ -105,6 +135,8 @@ fun TitleDetailsScreen(
         error = error,
         expandSynopsis = expandSynopsis,
         primaryFocusRequester = if (formFactor.isTv) primaryFocus else null,
+        alwaysChooseStream = alwaysChooseStream,
+        listState = listState,
         onBack = onBack,
         onRetry = { retryToken++ },
         onToggleSynopsis = { expandSynopsis = !expandSynopsis },
@@ -174,11 +206,18 @@ internal fun TitleDetailsContent(
     onOpenRelated: (String) -> Unit,
     onToggleEpisodeWatched: (CanonicalMedia, EpisodeRef, Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    alwaysChooseStream: Boolean = false,
+    listState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
 ) {
     val formFactor = LocalSuyoriFormFactor.current
+    val showSkeleton = rememberDelayedLoading(loading && media == null)
     Box(modifier = modifier.fillMaxSize().background(SuyoriPalette.CanvasBase)) {
         when {
-            loading && media == null -> HomeLoadingSkeleton(isTv = formFactor.isTv)
+            showSkeleton && media == null -> TitleDetailsLoadingSkeleton(
+                isTv = formFactor.isTv,
+                isCompactPhone = formFactor.isCompactPhone,
+            )
+            loading && media == null -> Box(Modifier.fillMaxSize())
             error != null && media == null -> Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,
@@ -210,6 +249,7 @@ internal fun TitleDetailsContent(
                 }
 
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 48.dp),
                     verticalArrangement = Arrangement.spacedBy(24.dp),
@@ -221,10 +261,17 @@ internal fun TitleDetailsContent(
                             primaryLabel = primaryLabel,
                             expandSynopsis = expandSynopsis,
                             onToggleSynopsis = onToggleSynopsis,
-                            onPrimaryClick = { onPlay(media, nextEp?.episodeRef) },
+                            onPrimaryClick = {
+                                if (alwaysChooseStream) {
+                                    onOpenVersions(media, nextEp?.episodeRef)
+                                } else {
+                                    onPlay(media, nextEp?.episodeRef)
+                                }
+                            },
                             onOpenVersions = { onOpenVersions(media, nextEp?.episodeRef) },
                             onEditLibrary = onEditLibrary,
                             primaryFocusRequester = primaryFocusRequester,
+                            alwaysChooseStream = alwaysChooseStream,
                         )
                     }
 
@@ -236,9 +283,12 @@ internal fun TitleDetailsContent(
                                 fallbackBackdropUrl = media.backdropUrl() ?: media.posterUrl(),
                                 watchedIds = watchedIds,
                                 nextEpisodeId = nextEp?.episodeRef?.canonicalEpisodeId,
-                                onPlayEpisode = { ep -> onPlay(media, ep) },
+                                onPlayEpisode = { ep ->
+                                    if (alwaysChooseStream) onOpenVersions(media, ep) else onPlay(media, ep)
+                                },
                                 onOpenVersions = { ep -> onOpenVersions(media, ep) },
                                 onToggleWatched = { ep, watched -> onToggleEpisodeWatched(media, ep, watched) },
+                                alwaysChooseStream = alwaysChooseStream,
                                 modifier = Modifier.padding(horizontal = if (formFactor.isTv) 32.dp else 16.dp),
                             )
                         }

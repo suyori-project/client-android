@@ -34,6 +34,7 @@ fun EpisodeSection(
     onOpenVersions: (EpisodeRef) -> Unit,
     onToggleWatched: (EpisodeRef, Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    alwaysChooseStream: Boolean = false,
 ) {
     val formFactor = LocalSuyoriFormFactor.current
     val seasons = remember(episodes) {
@@ -89,6 +90,7 @@ fun EpisodeSection(
                                     onPlay = { onPlayEpisode(ref) },
                                     onOpenVersions = { onOpenVersions(ref) },
                                     onToggleWatched = { onToggleWatched(ref, !watched) },
+                                    alwaysChooseStream = alwaysChooseStream,
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -114,6 +116,7 @@ fun EpisodeSection(
                         onOpenVersions = { onOpenVersions(ref) },
                         onToggleWatched = { onToggleWatched(ref, !watched) },
                         compactHorizontal = formFactor.isCompactPhone,
+                        alwaysChooseStream = alwaysChooseStream,
                     )
                 }
             }

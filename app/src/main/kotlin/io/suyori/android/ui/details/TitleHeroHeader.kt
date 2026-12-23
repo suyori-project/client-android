@@ -21,7 +21,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
@@ -36,10 +35,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.suyori.android.ui.components.FrostedIconButton
 import io.suyori.android.ui.components.PosterArtwork
 import io.suyori.android.ui.components.PrimaryActionPill
 import io.suyori.android.ui.components.SemanticBadge
+import io.suyori.android.ui.components.SplitPrimaryPlayPill
 import io.suyori.android.ui.components.SuyoriArtwork
 import io.suyori.android.ui.theme.LocalSuyoriFormFactor
 import io.suyori.android.ui.theme.SuyoriBadges
@@ -66,6 +65,7 @@ internal fun TitleHeroHeader(
     onOpenVersions: () -> Unit,
     onEditLibrary: () -> Unit,
     primaryFocusRequester: FocusRequester?,
+    alwaysChooseStream: Boolean = false,
 ) {
     val formFactor = LocalSuyoriFormFactor.current
     val backdropHeight = if (formFactor.isCompactPhone) 320.dp else 440.dp
@@ -189,21 +189,30 @@ internal fun TitleHeroHeader(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        PrimaryActionPill(
-                            label = primaryLabel,
-                            icon = Icons.Rounded.PlayArrow,
-                            onClick = onPrimaryClick,
-                            modifier = if (primaryFocusRequester != null) {
-                                Modifier.focusRequester(primaryFocusRequester)
-                            } else {
-                                Modifier
-                            },
-                        )
-                        FrostedIconButton(
-                            icon = Icons.Outlined.Layers,
-                            contentDescription = "Versions",
-                            onClick = onOpenVersions,
-                        )
+                        if (alwaysChooseStream) {
+                            PrimaryActionPill(
+                                label = primaryLabel,
+                                icon = Icons.Rounded.PlayArrow,
+                                onClick = onOpenVersions,
+                                modifier = if (primaryFocusRequester != null) {
+                                    Modifier.focusRequester(primaryFocusRequester)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                        } else {
+                            SplitPrimaryPlayPill(
+                                label = primaryLabel,
+                                icon = Icons.Rounded.PlayArrow,
+                                onPlayClick = onPrimaryClick,
+                                onVersionsClick = onOpenVersions,
+                                modifier = if (primaryFocusRequester != null) {
+                                    Modifier.focusRequester(primaryFocusRequester)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                        }
                         Row(
                             modifier = Modifier
                                 .height(44.dp)

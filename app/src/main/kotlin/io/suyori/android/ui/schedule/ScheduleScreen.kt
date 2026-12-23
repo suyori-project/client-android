@@ -1,6 +1,7 @@
 package io.suyori.android.ui.schedule
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,12 +28,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.unit.dp
 import io.suyori.android.session.ProfileSync
+import io.suyori.android.session.ProfileViewCache
 import io.suyori.android.ui.components.EmptyState
 import io.suyori.android.ui.components.ErrorRetryState
 import io.suyori.android.ui.components.FilterPillRow
 import io.suyori.android.ui.components.FrostedIconButton
+import io.suyori.android.ui.components.ScheduleLoadingSkeleton
 import io.suyori.android.ui.components.SecondaryActionPill
 import io.suyori.android.ui.components.SuyoriFilterChip
+import io.suyori.android.ui.components.rememberDelayedLoading
 import io.suyori.android.ui.theme.LocalSuyoriFormFactor
 import io.suyori.android.ui.theme.SuyoriPalette
 import io.suyori.android.ui.theme.tabular
@@ -74,32 +78,37 @@ fun ScheduleScreen(
     profile: ProfileSync,
     onOpenDetails: (String) -> Unit,
     modifier: Modifier = Modifier,
+    viewCache: ProfileViewCache? = null,
 ) {
-    val formFactor = LocalSuyoriFormFactor.current
     val zone = remember { ZoneId.systemDefault() }
     val today = remember { LocalDate.now(zone) }
     var weekOffset by remember { mutableIntStateOf(0) }
     var selectedDomain by remember { mutableStateOf<MediaDomain?>(null) }
     var inLibraryOnly by remember { mutableStateOf(false) }
     var selectedDayIndex by remember { mutableIntStateOf(today.dayOfWeek.value - 1) }
-    var entries by remember { mutableStateOf<List<AiringScheduleEntry>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var retryToken by remember { mutableIntStateOf(0) }
-    var loadedKey by remember { mutableStateOf<Pair<LocalDate, MediaDomain?>?>(null) }
-
     val weekStart = remember(today, weekOffset) {
         today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).plusWeeks(weekOffset.toLong())
     }
     val weekDays = remember(weekStart) { (0..6).map { weekStart.plusDays(it.toLong()) } }
+    val initialCached = remember(weekStart, selectedDomain, viewCache) {
+        viewCache?.getScheduleWeek(weekStart, selectedDomain)
+    }
+    var entries by remember { mutableStateOf(initialCached.orEmpty()) }
+    var loading by remember { mutableStateOf(initialCached == null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var retryToken by remember { mutableIntStateOf(0) }
+    var requestGen by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(weekStart, selectedDomain, retryToken) {
-        val queryKey = weekStart to selectedDomain
-        if (loadedKey != queryKey) {
-            entries = emptyList()
-            loadedKey = queryKey
+        val gen = ++requestGen
+        val cachedWeek = viewCache?.getScheduleWeek(weekStart, selectedDomain)
+        if (cachedWeek != null) {
+            entries = cachedWeek
+            loading = false
+        } else {
+            // Keep stale schedule entries visible during <150ms revalidation to avoid blanking flashes.
+            loading = true
         }
-        loading = true
         error = null
         try {
             val startInstant = weekStart.atStartOfDay(zone).toInstant()
@@ -114,13 +123,18 @@ fun ScheduleScreen(
                     ),
                 )
             }
+            if (gen != requestGen) return@LaunchedEffect
+            viewCache?.putScheduleWeek(weekStart, selectedDomain, resp.entries)
             entries = resp.entries
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            error = "Check your connection and try again."
+            if (gen == requestGen && (cachedWeek == null || entries.isEmpty())) {
+                entries = emptyList()
+                error = "Check your connection and try again."
+            }
         } finally {
-            loading = false
+            if (gen == requestGen) loading = false
         }
     }
 
@@ -189,6 +203,7 @@ internal fun ScheduleScreenContent(
 ) {
     val formFactor = LocalSuyoriFormFactor.current
     val horizontalPad = if (formFactor.isTv) 32.dp else 16.dp
+    val showSkeleton = rememberDelayedLoading(loading && itemsByDay.isEmpty())
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -256,6 +271,11 @@ internal fun ScheduleScreenContent(
                 message = error,
                 onRetry = onRetry,
             )
+            showSkeleton && itemsByDay.isEmpty() -> ScheduleLoadingSkeleton(
+                isCompactPhone = formFactor.isCompactPhone,
+                horizontalPad = horizontalPad,
+            )
+            loading && itemsByDay.isEmpty() -> Box(Modifier.fillMaxSize())
             !loading && itemsByDay.isEmpty() -> EmptyState(
                 icon = Icons.Outlined.CalendarMonth,
                 title = if (inLibraryOnly) "Nothing airing from your library" else "No episodes scheduled",
