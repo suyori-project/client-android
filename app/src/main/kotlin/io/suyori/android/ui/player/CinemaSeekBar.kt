@@ -61,7 +61,7 @@ import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 /**
- * Precision Cinema timeline featuring buffered range, AniSkip intro/outro markers,
+ * Precision Cinema timeline featuring buffered range, skip segment intro/outro markers,
  * chapter diamond ticks, TV D-pad focus & scrubbing, and cropped Trickplay tile preview.
  */
 @Composable

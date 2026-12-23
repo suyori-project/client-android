@@ -261,7 +261,7 @@ fun ProfileSettingsScreen(
             ) {
                 Text("Connected trackers", style = MaterialTheme.typography.titleMedium, color = SuyoriPalette.TextPrimary)
                 val providers = availableTrackers.ifEmpty {
-                    links.map { TrackerProvider(pluginId = it.pluginId, displayName = it.pluginId) }
+                    links.map { TrackerProvider(pluginId = it.pluginId, displayName = it.displayName()) }
                 }
                 providers.forEach { tracker ->
                     val existing = links.firstOrNull { it.pluginId == tracker.pluginId }

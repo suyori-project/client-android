@@ -11,16 +11,19 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.Log
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import io.suyori.android.session.ProfileSync
 import io.suyori.android.session.ProgressSample
 import io.suyori.android.session.Target
 import io.suyori.core.MediaSegment
 import io.suyori.core.MediaSegmentKind
+import io.suyori.core.PlaybackContinuation
 import io.suyori.core.PlaybackCoverage
 import io.suyori.core.PlaybackFailureReason
 import io.suyori.core.ResolvePlaybackResponse
 import io.suyori.core.SyncAction
+import io.suyori.core.resolvePlaybackMediaUrls
 
 data class PlayerSnapshot(
     val playWhenReady: Boolean = false,
@@ -44,16 +47,22 @@ class PlayerEngine(
     context: Context,
     val profile: ProfileSync,
     val target: Target,
-    val resolved: ResolvePlaybackResponse,
+    resolved: ResolvePlaybackResponse,
     val initialSeekSeconds: Double = 0.0,
+    initialContinuation: PlaybackContinuation? = null,
     private val onFailover: ((PlaybackFailureReason) -> Boolean)? = null,
     private val onEnded: (() -> Boolean)? = null,
     private val onFinish: (String?) -> Unit,
 ) : Player.Listener {
+    val resolved: ResolvePlaybackResponse = resolvePlaybackMediaUrls(profile.client.endpoint, resolved)
     private val stream = requireNotNull(resolved.primaryStream)
     private val media = PlaybackMedia(stream, resolved.subtitles, profile.client, profile.profileId)
     val player: ExoPlayer
     private val coverage = PlaybackCoverage()
+    private val effectiveInitialSeek = initialContinuation?.positionSeconds?.takeIf { it > 0.0 } ?: initialSeekSeconds
+    private var pendingContinuation: PlaybackContinuation? = initialContinuation?.normalized()?.takeIf {
+        it.audioLanguage != null || it.subtitleLanguage != null || it.subtitleTrackId != null
+    }
     private var lastPosition: Long? = null
     private var lastReport = SystemClock.elapsedRealtime()
     private var rendered = false
@@ -78,11 +87,96 @@ class PlayerEngine(
         started = true
         player.addListener(this)
         player.setMediaItem(media.item)
-        if (initialSeekSeconds > 1.0) {
-            player.seekTo((initialSeekSeconds * 1000).toLong())
+        if (effectiveInitialSeek > 1.0) {
+            player.seekTo((effectiveInitialSeek * 1000).toLong())
         }
         player.prepare()
         player.play()
+    }
+
+    override fun onTracksChanged(tracks: Tracks) {
+        if (released) return
+        val pending = pendingContinuation ?: return
+        pendingContinuation = applyContinuationTracks(tracks, pending)
+    }
+
+    private fun applyContinuationTracks(tracks: Tracks, continuation: PlaybackContinuation): PlaybackContinuation? {
+        var remainingAudio = continuation.audioLanguage
+        var remainingSubId = continuation.subtitleTrackId
+        var remainingSubLang = continuation.subtitleLanguage
+        if (remainingAudio != null) {
+            val match = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }.firstNotNullOfOrNull { group ->
+                (0 until group.length).firstOrNull { idx ->
+                    group.isTrackSupported(idx) &&
+                        group.getTrackFormat(idx).language.equals(remainingAudio, ignoreCase = true)
+                }?.let { idx -> group to idx }
+            }
+            if (match != null) {
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                    .setOverrideForType(TrackSelectionOverride(match.first.mediaTrackGroup, match.second))
+                    .build()
+                remainingAudio = null
+            }
+        }
+        if (remainingSubId != null || remainingSubLang != null) {
+            val textGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+            val match = remainingSubId?.let { id ->
+                textGroups.firstNotNullOfOrNull { group ->
+                    (0 until group.length).firstOrNull { idx ->
+                        group.isTrackSupported(idx) && group.getTrackFormat(idx).id == id
+                    }?.let { idx -> group to idx }
+                }
+            } ?: remainingSubLang?.let { lang ->
+                textGroups.firstNotNullOfOrNull { group ->
+                    (0 until group.length).firstOrNull { idx ->
+                        group.isTrackSupported(idx) &&
+                            group.getTrackFormat(idx).language.equals(lang, ignoreCase = true)
+                    }?.let { idx -> group to idx }
+                }
+            }
+            if (match != null) {
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .setOverrideForType(TrackSelectionOverride(match.first.mediaTrackGroup, match.second))
+                    .build()
+                remainingSubId = null
+                remainingSubLang = null
+            }
+        }
+        return if (remainingAudio == null && remainingSubId == null && remainingSubLang == null) {
+            null
+        } else {
+            continuation.copy(
+                audioLanguage = remainingAudio,
+                subtitleTrackId = remainingSubId,
+                subtitleLanguage = remainingSubLang,
+            )
+        }
+    }
+
+    /** Capture current playback position and selected tracks for failover or stream switching. */
+    fun currentContinuation(): PlaybackContinuation {
+        if (released) return PlaybackContinuation()
+        val selectedAudio = player.currentTracks.groups
+            .filter { it.type == C.TRACK_TYPE_AUDIO }
+            .firstNotNullOfOrNull { group ->
+                (0 until group.length).firstOrNull { group.isTrackSelected(it) }
+                    ?.let { group.getTrackFormat(it).language }
+            }
+        val selectedText = player.currentTracks.groups
+            .filter { it.type == C.TRACK_TYPE_TEXT }
+            .firstNotNullOfOrNull { group ->
+                (0 until group.length).firstOrNull { group.isTrackSelected(it) }
+                    ?.let { group.getTrackFormat(it) }
+            }
+        return PlaybackContinuation(
+            positionSeconds = player.currentPosition.coerceAtLeast(0L) / 1000.0,
+            audioLanguage = selectedAudio,
+            subtitleLanguage = selectedText?.language,
+            subtitleTrackId = selectedText?.id,
+        ).normalized()
     }
 
     override fun onRenderedFirstFrame() {
@@ -117,6 +211,8 @@ class PlayerEngine(
 
     override fun onPlayerError(error: PlaybackException) {
         if (released) return
+        val statusCode = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+        val revoked = statusCode == 401 || statusCode == 403
         val reason = when (error.errorCode) {
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
             PlaybackException.ERROR_CODE_TIMEOUT -> PlaybackFailureReason.PLAYBACK_FAILURE_REASON_TIMEOUT
@@ -128,7 +224,8 @@ class PlayerEngine(
             else -> PlaybackFailureReason.PLAYBACK_FAILURE_REASON_TRANSPORT
         }
         if (onFailover?.invoke(reason) == true) return
-        onFinish("Playback stopped (${error.errorCodeName}).")
+        val message = if (revoked) "Playback access expired. Try playing again." else "Playback stopped (${error.errorCodeName})."
+        onFinish(message)
     }
 
     private fun recordCoverage() {

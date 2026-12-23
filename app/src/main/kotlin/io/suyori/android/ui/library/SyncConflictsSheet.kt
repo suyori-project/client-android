@@ -123,8 +123,9 @@ private fun SyncConflictsBody(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     val field = conflict.fieldName.replace('_', ' ').replaceFirstChar { it.uppercase() }
+                    val sourceName = conflict.displayName()
                     Text(
-                        text = field,
+                        text = if (sourceName.isNotBlank()) "$sourceName · $field" else field,
                         style = MaterialTheme.typography.titleSmall,
                         color = SuyoriPalette.TextPrimary,
                     )

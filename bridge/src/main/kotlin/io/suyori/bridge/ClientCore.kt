@@ -5,6 +5,7 @@ import io.suyori.core.DecoderProbe
 import kotlinx.serialization.json.Json
 import org.suyori.client.core.Pkce
 import org.suyori.client.core.androidCapabilitiesJson
+import org.suyori.client.core.resolveMediaUrl
 
 /** Both the app and the host gate call this same native export. */
 fun media3Capabilities(probe: DecoderProbe): ClientCapabilities {
@@ -21,6 +22,10 @@ fun media3Capabilities(probe: DecoderProbe): ClientCapabilities {
     val capabilities = Json.decodeFromString<ClientCapabilities>(json)
     return if (probe.tv) capabilities.copy(platform = "android_tv") else capabilities
 }
+
+/** Resolve a server-mediated `/media/...` URL via the pinned native client-core validator. */
+fun relayMediaUrl(serverOrigin: String, url: String): String =
+    resolveMediaUrl(serverOrigin, url)
 
 /** Retain the verifier in native memory until the OIDC callback or cancellation. */
 class LoginAttempt : AutoCloseable {

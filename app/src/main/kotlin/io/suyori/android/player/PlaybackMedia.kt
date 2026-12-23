@@ -17,7 +17,9 @@ import io.suyori.core.FetchSubtitleRequest
 import io.suyori.core.MediaStreamDescriptor
 import io.suyori.core.SubtitleTrack
 import io.suyori.core.SuyoriConnectClient
-import io.suyori.core.trustedHttpUrl
+import io.suyori.core.isRelativeMediaPath
+import io.suyori.core.resolveMediaUrl
+import io.suyori.core.serverOrigin
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import java.io.IOException
@@ -30,17 +32,27 @@ private val reservedHeaders = setOf(
     "accept-encoding", "proxy-authorization", "upgrade",
 )
 
-/** Scope source-provided headers to the initial URL. Neither subtitles nor redirects inherit them. */
-private fun streamClient(url: String, headers: Map<String, String>): OkHttpClient {
-    val origin = url.toHttpUrl()
+/** Enforce same-origin `/media/` delivery and scope source-provided headers to the initial stream URL only. */
+private fun streamClient(serverBaseUrl: String, streamUrl: String, headers: Map<String, String>): OkHttpClient {
+    val allowedOrigin = serverOrigin(serverBaseUrl)
+    val initialStreamUrl = streamUrl.toHttpUrl()
     require(headers.keys.none { it.lowercase() in reservedHeaders }) { "Unsupported stream headers" }
     return OkHttpClient.Builder()
+        .followRedirects(false)
         .followSslRedirects(false)
         .addNetworkInterceptor { chain ->
             val request = chain.request()
+            val host = if (':' in request.url.host) "[${request.url.host}]" else request.url.host
+            val reqOrigin = "${request.url.scheme}://$host${
+                if (request.url.port == okhttp3.HttpUrl.defaultPort(request.url.scheme)) "" else ":${request.url.port}"
+            }"
+            val reqPath = request.url.encodedPath + (request.url.encodedQuery?.let { "?$it" }.orEmpty())
+            if (!reqOrigin.equals(allowedOrigin, ignoreCase = true) || !isRelativeMediaPath(reqPath)) {
+                throw IOException("Blocked non-relay media request")
+            }
             val next = request.newBuilder()
             headers.forEach { (name, value) ->
-                if (request.url == origin) next.header(name, value) else next.removeHeader(name)
+                if (request.url == initialStreamUrl) next.header(name, value) else next.removeHeader(name)
             }
             chain.proceed(next.build())
         }.build()
@@ -61,8 +73,8 @@ internal class PlaybackMedia(
     private val client: SuyoriConnectClient,
     private val profileId: String,
 ) {
-    private val streamUrl = trustedHttpUrl(stream.streamUrl)
-    private val http = OkHttpDataSource.Factory(streamClient(streamUrl, stream.requiredHeaders))
+    private val streamUrl = resolveMediaUrl(client.endpoint, stream.streamUrl)
+    private val http = OkHttpDataSource.Factory(streamClient(client.endpoint, streamUrl, stream.requiredHeaders))
     private val references = mutableMapOf<Uri, SubtitleTrack>()
 
     val sourceFactory = DefaultMediaSourceFactory(DataSource.Factory {
@@ -78,14 +90,14 @@ internal class PlaybackMedia(
     private fun caption(index: Int, track: SubtitleTrack): MediaItem.SubtitleConfiguration? {
         val mime = subtitleMime(track.format) ?: return null
         val uri = when {
-            !track.url.isNullOrBlank() -> runCatching { trustedHttpUrl(track.url.orEmpty()).toUri() }
+            !track.url.isNullOrBlank() -> runCatching { resolveMediaUrl(client.endpoint, track.url.orEmpty()).toUri() }
                 .getOrNull() ?: return null
             track.trackId.isNotBlank() -> "$CAPTION_SCHEME://local/$index".toUri()
                 .also { references[it] = track }
             else -> return null
         }
         return MediaItem.SubtitleConfiguration.Builder(uri)
-            .setId("external-$index")
+            .setId(track.trackId.ifBlank { "external-$index" })
             .setMimeType(mime)
             .setLabel(track.label.ifBlank { track.language })
             .setLanguage(track.language)

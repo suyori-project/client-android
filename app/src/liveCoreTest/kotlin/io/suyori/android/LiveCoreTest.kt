@@ -105,7 +105,8 @@ class LiveCoreTest {
             player to playerView
         }
         try {
-            check(stream.deliveryMode in setOf(DeliveryMode.DELIVERY_MODE_DIRECT_REDIRECT, DeliveryMode.DELIVERY_MODE_DIRECT_STREAM))
+            check(stream.deliveryMode == DeliveryMode.DELIVERY_MODE_DIRECT_STREAM)
+            check(stream.streamUrl.startsWith("/media/") || stream.streamUrl.contains("/media/"))
             check(result.trace?.transformWorkerPluginId.isNullOrBlank())
             ui.waitUntil(15_000) {
                 ui.runOnUiThread { engine.player.isPlaying && engine.player.currentPosition > 300 } || errors.isNotEmpty()

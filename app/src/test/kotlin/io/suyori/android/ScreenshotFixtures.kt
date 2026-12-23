@@ -269,8 +269,8 @@ internal object ScreenshotFixtures {
     )
 
     val sampleSegments = listOf(
-        MediaSegment(MediaSegmentKind.MEDIA_SEGMENT_KIND_INTRO, 90.0, 180.0, "aniskip"),
-        MediaSegment(MediaSegmentKind.MEDIA_SEGMENT_KIND_OUTRO, 1290.0, 1380.0, "aniskip"),
+        MediaSegment(MediaSegmentKind.MEDIA_SEGMENT_KIND_INTRO, 90.0, 180.0, "segments_test_a"),
+        MediaSegment(MediaSegmentKind.MEDIA_SEGMENT_KIND_OUTRO, 1290.0, 1380.0, "segments_test_a"),
     )
 
     val sampleChapters = listOf(

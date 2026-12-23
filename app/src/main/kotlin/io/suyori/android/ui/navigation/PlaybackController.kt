@@ -14,6 +14,7 @@ import io.suyori.core.ClientCapabilities
 import io.suyori.core.EpisodeMetadata
 import io.suyori.core.EpisodeRef
 import io.suyori.core.ListPlaybackOptionsRequest
+import io.suyori.core.PlaybackContinuation
 import io.suyori.core.PlaybackFailureReason
 import io.suyori.core.RankedStreamOption
 import io.suyori.core.ReportPlaybackFailureRequest
@@ -82,7 +83,7 @@ internal fun liveAutoNextHandler(
 internal typealias EngineFactory = (
     target: Target,
     resolved: ResolvePlaybackResponse,
-    initialSeekSeconds: Double,
+    continuation: PlaybackContinuation,
     onFailover: (PlaybackFailureReason) -> Boolean,
     onEnded: (() -> Boolean)?,
 ) -> PlayerEngine
@@ -102,13 +103,14 @@ internal class PlaybackController(
     private val onToast: (String) -> Unit,
     private val onReleasePlayer: (String?) -> Unit,
     private val capabilitiesProvider: () -> ClientCapabilities = { deviceCapabilities(tv) },
-    private val engineFactory: EngineFactory = { target, resolved, seek, failover, ended ->
+    private val engineFactory: EngineFactory = { target, resolved, continuation, failover, ended ->
         PlayerEngine(
             context = context,
             profile = profile,
             target = target,
             resolved = resolved,
-            initialSeekSeconds = seek,
+            initialSeekSeconds = continuation.positionSeconds,
+            initialContinuation = continuation,
             onFailover = failover,
             onEnded = ended,
             onFinish = onReleasePlayer,
@@ -176,6 +178,7 @@ internal class PlaybackController(
         preferredOptionId: String? = null,
         acquireUncached: Boolean = false,
         initialSeekSeconds: Double = 0.0,
+        initialContinuation: PlaybackContinuation? = null,
         excludedIds: MutableList<String> = mutableListOf(),
         onNaturalEnd: (() -> Boolean)? = null,
     ) {
@@ -183,6 +186,9 @@ internal class PlaybackController(
         val episodeId = episode?.canonicalEpisodeId
         val watched = episodeId != null && media.profileEntry?.watchedEpisodeIds?.contains(episodeId) == true
         val target = Target(mediaId, episodeId, watched)
+        val continuation = initialContinuation?.copy(
+            positionSeconds = if (initialSeekSeconds > 0.0) initialSeekSeconds else initialContinuation.positionSeconds,
+        ) ?: PlaybackContinuation(positionSeconds = initialSeekSeconds.coerceAtLeast(0.0))
         scope.launch {
             val route = this
             withContext(NonCancellable) {
@@ -217,7 +223,7 @@ internal class PlaybackController(
                         episode = episode,
                         episodes = episodes,
                         resolved = result,
-                        initialSeekSeconds = initialSeekSeconds,
+                        continuation = continuation,
                         excludedIds = excludedIds,
                         onNaturalEnd = onNaturalEnd,
                     )
@@ -239,7 +245,7 @@ internal class PlaybackController(
         episode: EpisodeRef?,
         episodes: List<EpisodeMetadata>,
         resolved: ResolvePlaybackResponse,
-        initialSeekSeconds: Double,
+        continuation: PlaybackContinuation,
         excludedIds: MutableList<String>,
         onNaturalEnd: (() -> Boolean)?,
     ) = withContext(Dispatchers.Main.immediate) {
@@ -248,7 +254,7 @@ internal class PlaybackController(
         val engine = engineFactory(
             target,
             resolved,
-            initialSeekSeconds,
+            continuation,
             { reason -> handleFailover(target, media, episode, episodes, reason, onNaturalEnd) },
             onNaturalEnd,
         )
@@ -265,7 +271,7 @@ internal class PlaybackController(
     ): Boolean {
         val current = getActivePlayer() ?: return false
         val failedSession = current.engine.resolved.primaryStream?.sessionId ?: return false
-        val resumeAt = current.engine.player.currentPosition / 1000.0
+        val continuation = current.engine.currentContinuation()
         scope.launch {
             val replacement = runCatching {
                 withContext(Dispatchers.IO) {
@@ -293,7 +299,7 @@ internal class PlaybackController(
                 episode = episode,
                 episodes = episodes,
                 resolved = next,
-                initialSeekSeconds = resumeAt,
+                continuation = continuation,
                 excludedIds = current.excludedOptionIds,
                 onNaturalEnd = onNaturalEnd,
             )
@@ -355,7 +361,7 @@ internal class PlaybackController(
                             episode = episode,
                             episodes = episodes,
                             resolved = resp,
-                            initialSeekSeconds = initialSeekSeconds,
+                            continuation = PlaybackContinuation(positionSeconds = initialSeekSeconds.coerceAtLeast(0.0)),
                             excludedIds = excluded,
                             onNaturalEnd = onNaturalEnd,
                         )

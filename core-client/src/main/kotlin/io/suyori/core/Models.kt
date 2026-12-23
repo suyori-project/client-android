@@ -249,9 +249,15 @@ data class ClientCapabilities(
     val maxAudioChannels: Int = 2,
     val supportsEmbeddedFonts: Boolean = false,
     val supportsChapters: Boolean = true,
-    val supportsDirectRedirect: Boolean = true,
+    @Deprecated("Server-mediated /media/ delivery replaces direct redirects (ADR-0011).")
+    val supportsDirectRedirect: Boolean = false,
     val supportsCustomHeaders: Boolean = false,
     val maxBitDepth: Int = 8,
+    val supportsWebgpu: Boolean = false,
+    val supplementalVideoCodecs: List<String> = emptyList(),
+    val supplementalAudioCodecs: List<String> = emptyList(),
+    val supportedSubtitleRenderers: List<String> = emptyList(),
+    val supportsToneMapping: Boolean = false,
 )
 
 @Serializable

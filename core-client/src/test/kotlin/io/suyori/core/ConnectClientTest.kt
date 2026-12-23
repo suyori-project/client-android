@@ -66,10 +66,10 @@ class ConnectClientTest {
                     val mode = "DELIVERY_MODE_DIRECT_STREAM"
                     200 to """
                         {
-                          "primaryStream":{"sessionId":"s-1","deliveryMode":"$mode","streamUrl":"https://cdn.example.org/ep01.mkv","container":"mkv","videoCodec":"hevc","audioCodec":"aac","hdrProfile":"HDR_PROFILE_HDR10","width":3840,"height":2160},
+                          "primaryStream":{"sessionId":"s-1","deliveryMode":"$mode","streamUrl":"/media/streams/ep01.mkv","container":"mkv","videoCodec":"hevc","audioCodec":"aac","hdrProfile":"HDR_PROFILE_HDR10","width":3840,"height":2160},
                           "subtitles":[{"trackId":"sub-1","language":"en","label":"English ASS","format":"ass"}],
                           "segments":[{"kind":"MEDIA_SEGMENT_KIND_INTRO","startSeconds":90.0,"endSeconds":180.0,"sourcePluginId":"segments"}],
-                          "trace":{"traceId":"trace-android-1","selectedMode":"$mode","selectedSourcePluginId":"source_http","decisions":[{"step":"capability_match","candidateId":"cand-1","outcome":"selected","reason":"Direct play supported"}]}
+                          "trace":{"traceId":"trace-android-1","selectedMode":"$mode","selectedSourcePluginId":"source_test_a","decisions":[{"step":"capability_match","candidateId":"cand-1","outcome":"selected","reason":"Direct play supported"}]}
                         }
                     """.trimIndent()
                 }

@@ -32,7 +32,7 @@ class M8ContractsTest {
                         "playbackPreferences": {"streamSelectionMode": "STREAM_SELECTION_MODE_ALWAYS_CHOOSE", "autoSkipIntro": true},
                         "defaultDomain": "MEDIA_DOMAIN_ANIME"
                       }],
-                      "availableTrackers": [{"pluginId": "library_anilist", "displayName": "AniList", "domains": ["MEDIA_DOMAIN_ANIME"]}]
+                      "availableTrackers": [{"pluginId": "tracker_test_a", "displayName": "Example Tracker", "domains": ["MEDIA_DOMAIN_ANIME"]}]
                     }
                 """.trimIndent()
                 "/suyori.api.v1.ProfileService/UpdateProfile" -> """{"profile":{"profileId":"p1","userId":"u1","name":"Renamed","isDefault":true}}"""
@@ -96,10 +96,10 @@ class M8ContractsTest {
                     }
                 """.trimIndent()
                 "/suyori.api.v1.PlaybackService/ReportPlaybackFailure" -> """
-                    {"playback":{"primaryStream":{"sessionId":"s-2","deliveryMode":"DELIVERY_MODE_DIRECT_STREAM","streamUrl":"https://cdn.example.org/2.mkv"},"selectedOptionId":"opt-2"}}
+                    {"playback":{"primaryStream":{"sessionId":"s-2","deliveryMode":"DELIVERY_MODE_DIRECT_STREAM","streamUrl":"/media/streams/2.mkv"},"selectedOptionId":"opt-2"}}
                 """.trimIndent()
                 "/suyori.api.v1.LibraryService/ListSyncConflicts" -> """
-                    {"conflicts":[{"conflictId":"c1","profileId":"p1","pluginId":"library_anilist","fieldName":"progress","localValue":"5","remoteValue":"3"}]}
+                    {"conflicts":[{"conflictId":"c1","profileId":"p1","pluginId":"tracker_test_a","pluginDisplayName":"Example Tracker","fieldName":"progress","localValue":"5","remoteValue":"3"}]}
                 """.trimIndent()
                 "/suyori.api.v1.LibraryService/TriggerLibrarySync" -> """{"importedEntries":2,"updatedEntries":1,"openConflicts":1}"""
                 "/suyori.api.v1.LibraryService/DeleteLibraryEntry" -> """{"deleted":true}"""
@@ -126,7 +126,7 @@ class M8ContractsTest {
             StreamSelectionMode.STREAM_SELECTION_MODE_ALWAYS_CHOOSE,
             profiles.profiles.single().playbackPreferences?.streamSelectionMode,
         )
-        assertEquals("AniList", profiles.availableTrackers.single().displayName)
+        assertEquals("Example Tracker", profiles.availableTrackers.single().displayName)
         assertEquals("Renamed", client.profiles.updateProfile(UpdateProfileRequest("p1", name = "Renamed")).profile?.name)
         client.profiles.deleteProfile(DeleteProfileRequest("p2"))
 
@@ -167,6 +167,7 @@ class M8ContractsTest {
 
         val conflicts = client.library.listSyncConflicts(ListSyncConflictsRequest("p1"))
         assertEquals("c1", conflicts.conflicts.single().conflictId)
+        assertEquals("Example Tracker", conflicts.conflicts.single().displayName())
         val sync = client.library.triggerLibrarySync(TriggerLibrarySyncRequest("p1"))
         assertEquals(1, sync.openConflicts)
         assertTrue(client.library.deleteLibraryEntry(DeleteLibraryEntryRequest("p1", "m1")).deleted)
