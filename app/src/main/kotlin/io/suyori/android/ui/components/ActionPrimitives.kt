@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,6 +20,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -82,6 +85,81 @@ fun PrimaryActionPill(
             color = if (enabled) SuyoriPalette.PrimaryFg else SuyoriPalette.TextDisabled,
             maxLines = 1,
         )
+    }
+}
+
+/**
+ * Compact split Play pill for `AUTO_PLAY` mode: primary half launches 1-click best-ranked
+ * playback, trailing chevron opens the Versions selector.
+ */
+@Composable
+fun SplitPrimaryPlayPill(
+    label: String,
+    icon: ImageVector,
+    onPlayClick: () -> Unit,
+    onVersionsClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    Row(
+        modifier = Modifier
+            .height(46.dp)
+            .clip(CircleShape)
+            .background(if (enabled) SuyoriPalette.PrimaryBg else SuyoriPalette.SurfaceInteractive),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = modifier
+                .fillMaxHeight()
+                .suyoriFocusable(
+                    shape = RoundedCornerShape(topStart = 23.dp, bottomStart = 23.dp),
+                    scaleOnFocus = 1.03f,
+                )
+                .semantics { role = Role.Button }
+                .clickable(enabled = enabled, onClick = onPlayClick)
+                .padding(start = 20.dp, end = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (enabled) SuyoriPalette.PrimaryFg else SuyoriPalette.TextDisabled,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.tabular(),
+                color = if (enabled) SuyoriPalette.PrimaryFg else SuyoriPalette.TextDisabled,
+                maxLines = 1,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .height(22.dp)
+                .background(SuyoriPalette.PrimaryFg.copy(alpha = 0.22f)),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .width(42.dp)
+                .suyoriRingFocus(
+                    shape = RoundedCornerShape(topEnd = 23.dp, bottomEnd = 23.dp),
+                    scaleOnFocus = 1.03f,
+                )
+                .semantics { role = Role.Button }
+                .clickable(enabled = enabled, onClick = onVersionsClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = "Choose version",
+                tint = if (enabled) SuyoriPalette.PrimaryFg else SuyoriPalette.TextDisabled,
+                modifier = Modifier.size(20.dp),
+            )
+        }
     }
 }
 

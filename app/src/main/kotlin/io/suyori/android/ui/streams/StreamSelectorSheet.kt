@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -38,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -46,6 +48,7 @@ import io.suyori.android.ui.components.EmptyState
 import io.suyori.android.ui.components.FilterPillRow
 import io.suyori.android.ui.components.FrostedIconButton
 import io.suyori.android.ui.components.SecondaryActionPill
+import io.suyori.android.ui.components.rememberDelayedLoading
 import io.suyori.android.ui.components.rememberSkeletonColor
 import io.suyori.android.ui.theme.LocalSuyoriFormFactor
 import io.suyori.android.ui.theme.SuyoriPalette
@@ -97,7 +100,7 @@ fun StreamSelectorSheet(
     if (formFactor.isCompactPhone) {
         ModalBottomSheet(
             onDismissRequest = onDismiss,
-            containerColor = SuyoriPalette.SurfaceElevated,
+            containerColor = SuyoriPalette.SurfaceFrostedModal,
             contentColor = SuyoriPalette.TextPrimary,
             shape = RoundedCornerShape(topStart = SuyoriRadii.SheetTop, topEnd = SuyoriRadii.SheetTop),
         ) {
@@ -120,7 +123,7 @@ fun StreamSelectorSheet(
                         .width(if (formFactor.isTv) 920.dp else 720.dp)
                         .fillMaxHeight(0.84f)
                         .clip(RoundedCornerShape(SuyoriRadii.Xl))
-                        .background(SuyoriPalette.SurfaceElevated)
+                        .background(SuyoriPalette.SurfaceFrostedModal)
                         .border(1.dp, SuyoriPalette.BorderDefault, RoundedCornerShape(SuyoriRadii.Xl))
                         .pointerInput(Unit) { detectTapGestures {} },
                 ) {
@@ -153,6 +156,7 @@ internal fun StreamSelectorContent(
     var resumeFromSaved by remember(savedPositionSeconds) { mutableStateOf(savedPositionSeconds > 10.0) }
     val filtered = remember(visible, selectedFilter) { StreamFilterLogic.apply(visible, selectedFilter) }
     val firstRowFocus = initialFocusRequester ?: remember { FocusRequester() }
+    val showSkeleton = rememberDelayedLoading(loading)
 
     LaunchedEffect(loading, filtered.size) {
         if (!loading && filtered.isNotEmpty()) {
@@ -161,42 +165,61 @@ internal fun StreamSelectorContent(
     }
 
     Column(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        // Crisp sticky frosted header — zero clipped header artwork seam, generous spacing.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(SuyoriPalette.StickyHeaderBg)
+                .testTag("versions-header"),
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = SuyoriPalette.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val countLabel = if (loading) "Finding streams…" else "${visible.size} ${if (visible.size == 1) "version" else "versions"}"
-                val meta = listOfNotNull(subtitle?.takeIf { it.isNotBlank() }, countLabel).joinToString(" · ")
-                Text(
-                    text = meta,
-                    style = MaterialTheme.typography.bodySmall.tabular(),
-                    color = SuyoriPalette.TextSecondary,
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("versions-title"),
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = SuyoriPalette.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val countLabel = if (loading) "Finding streams…" else "${visible.size} ${if (visible.size == 1) "version" else "versions"}"
+                    val meta = listOfNotNull(subtitle?.takeIf { it.isNotBlank() }, countLabel).joinToString(" · ")
+                    Text(
+                        text = meta,
+                        style = MaterialTheme.typography.bodySmall.tabular(),
+                        color = SuyoriPalette.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FrostedIconButton(
+                        icon = Icons.Outlined.Refresh,
+                        contentDescription = "Refresh streams",
+                        onClick = onRefresh,
+                        modifier = Modifier.testTag("versions-refresh"),
+                    )
+                    FrostedIconButton(
+                        icon = Icons.Outlined.Close,
+                        contentDescription = "Close",
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("versions-close"),
+                    )
+                }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FrostedIconButton(
-                    icon = Icons.Outlined.Refresh,
-                    contentDescription = "Refresh streams",
-                    onClick = onRefresh,
-                )
-                FrostedIconButton(
-                    icon = Icons.Outlined.Close,
-                    contentDescription = "Close",
-                    onClick = onDismiss,
-                )
-            }
+            HorizontalDivider(color = SuyoriPalette.BorderSubtle)
         }
 
         if (savedPositionSeconds > 10.0) {
@@ -235,7 +258,7 @@ internal fun StreamSelectorContent(
         }
 
         when {
-            loading -> {
+            showSkeleton -> {
                 val skeletonColor = rememberSkeletonColor()
                 Column(
                     modifier = Modifier.padding(horizontal = 20.dp),
@@ -252,6 +275,7 @@ internal fun StreamSelectorContent(
                     }
                 }
             }
+            loading -> Box(modifier = Modifier.fillMaxWidth().height(100.dp))
             visible.isEmpty() -> EmptyState(
                 icon = Icons.Outlined.Refresh,
                 title = "No compatible streams found",

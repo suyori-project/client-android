@@ -66,7 +66,10 @@ fun ContinueWatchingCard(
     }
     val remainingLabel = when {
         isMovie -> media.metadata?.runtimeSeconds?.takeIf { it > 0 }?.let { "${it / 60}m" }
-        total != null && total > watched -> "${total - watched} ep left"
+        total != null && total > watched -> {
+            val left = total - watched
+            "$left ${if (left == 1) "ep" else "eps"} left"
+        }
         media.metadata?.runtimeSeconds?.takeIf { it > 0 } != null ->
             "${media.metadata!!.runtimeSeconds!! / 60}m"
         else -> null

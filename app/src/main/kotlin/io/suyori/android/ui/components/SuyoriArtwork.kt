@@ -32,6 +32,10 @@ import coil3.compose.SubcomposeAsyncImage
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+import androidx.compose.ui.platform.LocalContext
+import io.suyori.android.ui.theme.SuyoriMotion
 import io.suyori.android.ui.theme.SuyoriPalette
 import io.suyori.android.ui.theme.SuyoriRadii
 import io.suyori.core.MediaDomain
@@ -102,8 +106,13 @@ fun SuyoriArtwork(
         if (cleanUrl == null) {
             ArtworkFallbackGlyph(domain = domain, iconSize = iconSize)
         } else {
+            val context = LocalContext.current
+            val reduceMotion = isReduceMotionEnabled()
             SubcomposeAsyncImage(
-                model = cleanUrl,
+                model = ImageRequest.Builder(context)
+                    .data(cleanUrl)
+                    .crossfade(if (reduceMotion) 0 else SuyoriMotion.ArtworkFadeMs)
+                    .build(),
                 contentDescription = contentDescription,
                 contentScale = contentScale,
                 alpha = alpha,

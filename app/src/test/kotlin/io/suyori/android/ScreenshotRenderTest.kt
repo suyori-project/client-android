@@ -175,7 +175,7 @@ class ScreenshotRenderTest {
         }
     }
 
-    @Test @Config(qualifiers = "w390dp-h844dp-xhdpi") fun detailsMobile() = capture("details-mobile") {
+    @Test @Config(qualifiers = "w390dp-h844dp-xhdpi") fun detailsMobile() = capture("details-always-choose-mobile") {
         TitleDetailsContent(
             media = ScreenshotFixtures.detailMedia,
             episodes = ScreenshotFixtures.detailEpisodes,
@@ -184,6 +184,23 @@ class ScreenshotRenderTest {
             error = null,
             expandSynopsis = false,
             primaryFocusRequester = null,
+            alwaysChooseStream = true,
+            onBack = {}, onRetry = {}, onToggleSynopsis = {},
+            onPlay = { _, _ -> }, onOpenVersions = { _, _ -> },
+            onEditLibrary = {}, onOpenRelated = {}, onToggleEpisodeWatched = { _, _, _ -> },
+        )
+    }
+
+    @Test @Config(qualifiers = "w390dp-h844dp-xhdpi") fun detailsAutoPlayMobile() = capture("details-auto-play-mobile") {
+        TitleDetailsContent(
+            media = ScreenshotFixtures.detailMedia,
+            episodes = ScreenshotFixtures.detailEpisodes,
+            relations = ScreenshotFixtures.detailRelations,
+            loading = false,
+            error = null,
+            expandSynopsis = false,
+            primaryFocusRequester = null,
+            alwaysChooseStream = false,
             onBack = {}, onRetry = {}, onToggleSynopsis = {},
             onPlay = { _, _ -> }, onOpenVersions = { _, _ -> },
             onEditLibrary = {}, onOpenRelated = {}, onToggleEpisodeWatched = { _, _, _ -> },
@@ -226,24 +243,83 @@ class ScreenshotRenderTest {
     }
 
     @Test @Config(qualifiers = "w390dp-h844dp-xhdpi") fun streamsMobile() = capture("streams-mobile") {
-        Box(Modifier.fillMaxSize().background(SuyoriPalette.ModalBackdrop), Alignment.BottomCenter) {
-            Box(
-                Modifier.fillMaxWidth().heightIn(max = 680.dp)
-                    .clip(RoundedCornerShape(topStart = SuyoriRadii.SheetTop, topEnd = SuyoriRadii.SheetTop))
-                    .background(SuyoriPalette.SurfaceElevated),
-            ) {
-                StreamSelectorContent(
-                    title = "Beyond the Northern Ridge", subtitle = "Episode 3",
-                    options = ScreenshotFixtures.streamOptions, loading = false,
-                    activeOptionId = "opt-1", savedPositionSeconds = 312.0,
-                    acquiringOptionId = null, acquiringProgress = null,
-                    onSelectOption = { _, _ -> }, onCancelAcquire = {}, onRefresh = {}, onDismiss = {},
-                )
+        Box(Modifier.fillMaxSize()) {
+            TitleDetailsContent(
+                media = ScreenshotFixtures.detailMedia,
+                episodes = ScreenshotFixtures.detailEpisodes,
+                relations = ScreenshotFixtures.detailRelations,
+                loading = false, error = null, expandSynopsis = false,
+                primaryFocusRequester = null, alwaysChooseStream = true,
+                onBack = {}, onRetry = {}, onToggleSynopsis = {},
+                onPlay = { _, _ -> }, onOpenVersions = { _, _ -> },
+                onEditLibrary = {}, onOpenRelated = {}, onToggleEpisodeWatched = { _, _, _ -> },
+            )
+            Box(Modifier.fillMaxSize().background(SuyoriPalette.ModalBackdrop), Alignment.BottomCenter) {
+                Box(
+                    Modifier.fillMaxWidth().heightIn(max = 680.dp)
+                        .clip(RoundedCornerShape(topStart = SuyoriRadii.SheetTop, topEnd = SuyoriRadii.SheetTop))
+                        .background(SuyoriPalette.SurfaceFrostedModal),
+                ) {
+                    StreamSelectorContent(
+                        title = "Beyond the Northern Ridge", subtitle = "S01E03",
+                        options = ScreenshotFixtures.streamOptions, loading = false,
+                        activeOptionId = "opt-1", savedPositionSeconds = 312.0,
+                        acquiringOptionId = null, acquiringProgress = null,
+                        onSelectOption = { _, _ -> }, onCancelAcquire = {}, onRefresh = {}, onDismiss = {},
+                    )
+                }
             }
         }
     }
 
     // ---- Tablet (1280x800 px) ----
+    @Test @Config(qualifiers = "w1280dp-h800dp-mdpi") fun detailsTablet() = capture("details-auto-play-tablet") {
+        AdaptiveShell(TopDestination.HOME, false, {}) {
+            TitleDetailsContent(
+                media = ScreenshotFixtures.detailMedia,
+                episodes = ScreenshotFixtures.detailEpisodes,
+                relations = ScreenshotFixtures.detailRelations,
+                loading = false, error = null, expandSynopsis = false,
+                primaryFocusRequester = null, alwaysChooseStream = false,
+                onBack = {}, onRetry = {}, onToggleSynopsis = {},
+                onPlay = { _, _ -> }, onOpenVersions = { _, _ -> },
+                onEditLibrary = {}, onOpenRelated = {}, onToggleEpisodeWatched = { _, _, _ -> },
+            )
+        }
+    }
+
+    @Test @Config(qualifiers = "w1280dp-h800dp-mdpi") fun streamsTablet() = capture("streams-tablet") {
+        Box(Modifier.fillMaxSize()) {
+            AdaptiveShell(TopDestination.HOME, false, {}) {
+                TitleDetailsContent(
+                    media = ScreenshotFixtures.detailMedia,
+                    episodes = ScreenshotFixtures.detailEpisodes,
+                    relations = ScreenshotFixtures.detailRelations,
+                    loading = false, error = null, expandSynopsis = false,
+                    primaryFocusRequester = null, alwaysChooseStream = true,
+                    onBack = {}, onRetry = {}, onToggleSynopsis = {},
+                    onPlay = { _, _ -> }, onOpenVersions = { _, _ -> },
+                    onEditLibrary = {}, onOpenRelated = {}, onToggleEpisodeWatched = { _, _, _ -> },
+                )
+            }
+            Box(Modifier.fillMaxSize().background(SuyoriPalette.ModalBackdrop), Alignment.Center) {
+                Box(
+                    Modifier.width(720.dp).fillMaxHeight(0.84f)
+                        .clip(RoundedCornerShape(SuyoriRadii.Xl))
+                        .background(SuyoriPalette.SurfaceFrostedModal)
+                        .border(1.dp, SuyoriPalette.BorderDefault, RoundedCornerShape(SuyoriRadii.Xl)),
+                ) {
+                    StreamSelectorContent(
+                        title = "Beyond the Northern Ridge", subtitle = "S01E03",
+                        options = ScreenshotFixtures.streamOptions, loading = false,
+                        activeOptionId = "opt-1", savedPositionSeconds = 312.0,
+                        acquiringOptionId = null, acquiringProgress = null,
+                        onSelectOption = { _, _ -> }, onCancelAcquire = {}, onRefresh = {}, onDismiss = {},
+                    )
+                }
+            }
+        }
+    }
     @Test @Config(qualifiers = "w1280dp-h800dp-mdpi") fun libraryTablet() = capture("library-tablet") {
         AdaptiveShell(TopDestination.LIBRARY, false, {}) {
             LibraryScreenContent(
@@ -287,7 +363,7 @@ class ScreenshotRenderTest {
 
     @Test @Config(qualifiers = "w1280dp-h720dp-hdpi") fun detailsTv() {
         val focus = FocusRequester()
-        capture("details-tv", isTv = true, initialFocus = focus) {
+        capture("details-always-choose-tv", isTv = true, initialFocus = focus) {
             AdaptiveShell(TopDestination.HOME, true, {}) {
                 TitleDetailsContent(
                     media = ScreenshotFixtures.detailMedia,
@@ -295,6 +371,26 @@ class ScreenshotRenderTest {
                     relations = ScreenshotFixtures.detailRelations,
                     loading = false, error = null, expandSynopsis = false,
                     primaryFocusRequester = focus,
+                    alwaysChooseStream = true,
+                    onBack = {}, onRetry = {}, onToggleSynopsis = {},
+                    onPlay = { _, _ -> }, onOpenVersions = { _, _ -> },
+                    onEditLibrary = {}, onOpenRelated = {}, onToggleEpisodeWatched = { _, _, _ -> },
+                )
+            }
+        }
+    }
+
+    @Test @Config(qualifiers = "w1280dp-h720dp-hdpi") fun detailsAutoPlayTv() {
+        val focus = FocusRequester()
+        capture("details-auto-play-tv", isTv = true, initialFocus = focus) {
+            AdaptiveShell(TopDestination.HOME, true, {}) {
+                TitleDetailsContent(
+                    media = ScreenshotFixtures.detailMedia,
+                    episodes = ScreenshotFixtures.detailEpisodes,
+                    relations = ScreenshotFixtures.detailRelations,
+                    loading = false, error = null, expandSynopsis = false,
+                    primaryFocusRequester = focus,
+                    alwaysChooseStream = false,
                     onBack = {}, onRetry = {}, onToggleSynopsis = {},
                     onPlay = { _, _ -> }, onOpenVersions = { _, _ -> },
                     onEditLibrary = {}, onOpenRelated = {}, onToggleEpisodeWatched = { _, _, _ -> },
@@ -330,21 +426,35 @@ class ScreenshotRenderTest {
     @Test @Config(qualifiers = "w1280dp-h720dp-hdpi") fun streamsTv() {
         val focus = FocusRequester()
         capture("streams-tv", isTv = true, initialFocus = focus) {
-            Box(Modifier.fillMaxSize().background(SuyoriPalette.ModalBackdrop), Alignment.Center) {
-                Box(
-                    Modifier.width(920.dp).fillMaxHeight(0.84f)
-                        .clip(RoundedCornerShape(SuyoriRadii.Xl))
-                        .background(SuyoriPalette.SurfaceElevated)
-                        .border(1.dp, SuyoriPalette.BorderDefault, RoundedCornerShape(SuyoriRadii.Xl)),
-                ) {
-                    StreamSelectorContent(
-                        title = "Beyond the Northern Ridge", subtitle = "Episode 3",
-                        options = ScreenshotFixtures.streamOptions, loading = false,
-                        activeOptionId = "opt-1", savedPositionSeconds = 540.0,
-                        acquiringOptionId = null, acquiringProgress = null,
-                        onSelectOption = { _, _ -> }, onCancelAcquire = {}, onRefresh = {}, onDismiss = {},
-                        initialFocusRequester = focus,
+            Box(Modifier.fillMaxSize()) {
+                AdaptiveShell(TopDestination.HOME, true, {}) {
+                    TitleDetailsContent(
+                        media = ScreenshotFixtures.detailMedia,
+                        episodes = ScreenshotFixtures.detailEpisodes,
+                        relations = ScreenshotFixtures.detailRelations,
+                        loading = false, error = null, expandSynopsis = false,
+                        primaryFocusRequester = null, alwaysChooseStream = true,
+                        onBack = {}, onRetry = {}, onToggleSynopsis = {},
+                        onPlay = { _, _ -> }, onOpenVersions = { _, _ -> },
+                        onEditLibrary = {}, onOpenRelated = {}, onToggleEpisodeWatched = { _, _, _ -> },
                     )
+                }
+                Box(Modifier.fillMaxSize().background(SuyoriPalette.ModalBackdrop), Alignment.Center) {
+                    Box(
+                        Modifier.width(920.dp).fillMaxHeight(0.84f)
+                            .clip(RoundedCornerShape(SuyoriRadii.Xl))
+                            .background(SuyoriPalette.SurfaceFrostedModal)
+                            .border(1.dp, SuyoriPalette.BorderDefault, RoundedCornerShape(SuyoriRadii.Xl)),
+                    ) {
+                        StreamSelectorContent(
+                            title = "Beyond the Northern Ridge", subtitle = "S01E03",
+                            options = ScreenshotFixtures.streamOptions, loading = false,
+                            activeOptionId = "opt-1", savedPositionSeconds = 540.0,
+                            acquiringOptionId = null, acquiringProgress = null,
+                            onSelectOption = { _, _ -> }, onCancelAcquire = {}, onRefresh = {}, onDismiss = {},
+                            initialFocusRequester = focus,
+                        )
+                    }
                 }
             }
         }

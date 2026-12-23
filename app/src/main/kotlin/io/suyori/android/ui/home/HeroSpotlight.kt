@@ -1,5 +1,7 @@
 package io.suyori.android.ui.home
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -32,8 +34,11 @@ import androidx.compose.ui.unit.dp
 import io.suyori.android.ui.components.FrostedIconButton
 import io.suyori.android.ui.components.PrimaryActionPill
 import io.suyori.android.ui.components.SecondaryActionPill
+import io.suyori.android.ui.components.SplitPrimaryPlayPill
 import io.suyori.android.ui.components.SuyoriArtwork
+import io.suyori.android.ui.components.isReduceMotionEnabled
 import io.suyori.android.ui.theme.LocalSuyoriFormFactor
+import io.suyori.android.ui.theme.SuyoriMotion
 import io.suyori.android.ui.theme.SuyoriPalette
 import io.suyori.android.ui.theme.SuyoriRadii
 import io.suyori.android.ui.theme.SuyoriScrims
@@ -57,9 +62,12 @@ fun HeroSpotlight(
     onPlay: (CanonicalMedia) -> Unit,
     onOpenDetails: (CanonicalMedia) -> Unit,
     primaryFocusRequester: FocusRequester? = null,
+    alwaysChooseStream: Boolean = false,
+    onOpenVersions: ((CanonicalMedia) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val formFactor = LocalSuyoriFormFactor.current
+    val reduceMotion = isReduceMotionEnabled()
     val media = items.getOrNull(selectedIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))) ?: return
     val domain = media.ref?.domain ?: media.metadata?.domain ?: MediaDomain.MEDIA_DOMAIN_UNSPECIFIED
     val heroHeight = when {
@@ -81,15 +89,23 @@ fun HeroSpotlight(
             .fillMaxWidth()
             .height(heroHeight),
     ) {
-        SuyoriArtwork(
-            url = media.backdropUrl() ?: media.posterUrl(),
-            contentDescription = media.primaryTitle(),
-            domain = domain,
-            shape = RoundedCornerShape(SuyoriRadii.None),
-            contentScale = ContentScale.Crop,
-            iconSize = 48.dp,
+        Crossfade(
+            targetState = media,
+            animationSpec = tween(if (reduceMotion) 0 else SuyoriMotion.NormalMs, easing = SuyoriMotion.EasingStandard),
+            label = "heroBackdropCrossfade",
             modifier = Modifier.fillMaxSize(),
-        )
+        ) { target ->
+            val targetDomain = target.ref?.domain ?: target.metadata?.domain ?: MediaDomain.MEDIA_DOMAIN_UNSPECIFIED
+            SuyoriArtwork(
+                url = target.backdropUrl() ?: target.posterUrl(),
+                contentDescription = target.primaryTitle(),
+                domain = targetDomain,
+                shape = RoundedCornerShape(SuyoriRadii.None),
+                contentScale = ContentScale.Crop,
+                iconSize = 48.dp,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         Box(modifier = Modifier.fillMaxSize().background(SuyoriScrims.HeroBottom))
         if (!formFactor.isCompactPhone) {
             Box(modifier = Modifier.fillMaxSize().background(SuyoriScrims.HeroLeft))
@@ -150,16 +166,30 @@ fun HeroSpotlight(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        PrimaryActionPill(
-                            label = ctaLabel,
-                            icon = Icons.Rounded.PlayArrow,
-                            onClick = { onPlay(media) },
-                            modifier = if (primaryFocusRequester != null) {
-                                Modifier.focusRequester(primaryFocusRequester)
-                            } else {
-                                Modifier
-                            },
-                        )
+                        if (!alwaysChooseStream && onOpenVersions != null) {
+                            SplitPrimaryPlayPill(
+                                label = ctaLabel,
+                                icon = Icons.Rounded.PlayArrow,
+                                onPlayClick = { onPlay(media) },
+                                onVersionsClick = { onOpenVersions(media) },
+                                modifier = if (primaryFocusRequester != null) {
+                                    Modifier.focusRequester(primaryFocusRequester)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                        } else {
+                            PrimaryActionPill(
+                                label = ctaLabel,
+                                icon = Icons.Rounded.PlayArrow,
+                                onClick = { onPlay(media) },
+                                modifier = if (primaryFocusRequester != null) {
+                                    Modifier.focusRequester(primaryFocusRequester)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                        }
                         if (formFactor.isCompactPhone) {
                             FrostedIconButton(
                                 icon = Icons.Outlined.Info,

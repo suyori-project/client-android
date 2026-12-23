@@ -11,8 +11,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Search
@@ -37,6 +39,7 @@ import io.suyori.android.ui.components.ErrorRetryState
 import io.suyori.android.ui.components.FilterPillRow
 import io.suyori.android.ui.components.HomeLoadingSkeleton
 import io.suyori.android.ui.components.PosterCard
+import io.suyori.android.ui.components.rememberDelayedLoading
 import io.suyori.android.ui.theme.LocalSuyoriFormFactor
 import io.suyori.android.ui.theme.SuyoriPalette
 import io.suyori.android.ui.theme.SuyoriSpacing
@@ -68,9 +71,13 @@ fun HomeScreen(
     onOpenSearch: () -> Unit,
     onRetry: () -> Unit,
     primaryFocusRequester: FocusRequester? = null,
+    alwaysChooseStream: Boolean = false,
+    onOpenVersions: ((CanonicalMedia) -> Unit)? = null,
+    listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier,
 ) {
     val formFactor = LocalSuyoriFormFactor.current
+    val showSkeleton = rememberDelayedLoading(loading && shelves.isEmpty())
     val horizontalPad = if (formFactor.isTv) 32.dp else 16.dp
     val posterWidth = when {
         formFactor.isTv -> 160.dp
@@ -95,7 +102,8 @@ fun HomeScreen(
 
     Box(modifier = modifier.fillMaxSize()) {
         when {
-            loading && shelves.isEmpty() -> HomeLoadingSkeleton(isTv = formFactor.isTv)
+            showSkeleton && shelves.isEmpty() -> HomeLoadingSkeleton(isTv = formFactor.isTv)
+            loading && shelves.isEmpty() -> Box(Modifier.fillMaxSize())
             error != null && shelves.isEmpty() -> Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,
@@ -119,6 +127,7 @@ fun HomeScreen(
                 )
             }
             else -> LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize().focusRestorer(),
                 verticalArrangement = Arrangement.spacedBy(26.dp),
                 contentPadding = PaddingValues(
@@ -134,6 +143,8 @@ fun HomeScreen(
                             onPlay = onResume,
                             onOpenDetails = onOpenDetails,
                             primaryFocusRequester = if (formFactor.isTv) heroFocus else null,
+                            alwaysChooseStream = alwaysChooseStream,
+                            onOpenVersions = onOpenVersions,
                         )
                     }
                 }

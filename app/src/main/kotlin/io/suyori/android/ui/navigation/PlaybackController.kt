@@ -118,6 +118,7 @@ internal class PlaybackController(
     },
 ) {
     private var acquireJob: Job? = null
+    private var streamPickerGen: Int = 0
 
     fun cancelAcquire() {
         acquireJob?.cancel()
@@ -142,6 +143,7 @@ internal class PlaybackController(
         activeOptionId: String? = null,
     ) {
         val mediaId = media.ref?.canonicalId ?: return
+        val gen = ++streamPickerGen
         setStreamPicker(
             StreamPickerState(media, episode, episodes, emptyList(), loading = true, savedPositionSeconds, activeOptionId),
         )
@@ -159,10 +161,12 @@ internal class PlaybackController(
                     ).options
                 }
             }.onSuccess { opts ->
+                if (gen != streamPickerGen) return@onSuccess
                 setStreamPicker(
                     StreamPickerState(media, episode, episodes, opts, loading = false, savedPositionSeconds, activeOptionId),
                 )
             }.onFailure {
+                if (gen != streamPickerGen) return@onFailure
                 setStreamPicker(
                     StreamPickerState(media, episode, episodes, emptyList(), loading = false, savedPositionSeconds, activeOptionId),
                 )

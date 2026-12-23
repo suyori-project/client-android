@@ -4,17 +4,20 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bookmarks
@@ -24,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -36,12 +40,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import io.suyori.android.session.ProfileSync
+import io.suyori.android.session.ProfileViewCache
+import io.suyori.android.session.ScrollPosition
 import io.suyori.android.ui.components.EmptyState
 import io.suyori.android.ui.components.ErrorRetryState
 import io.suyori.android.ui.components.FilterPillRow
 import io.suyori.android.ui.components.FrostedIconButton
+import io.suyori.android.ui.components.LibraryGridSkeleton
 import io.suyori.android.ui.components.PosterCard
 import io.suyori.android.ui.components.SuyoriSpinner
+import io.suyori.android.ui.components.rememberDelayedLoading
 import io.suyori.android.ui.theme.LocalSuyoriFormFactor
 import io.suyori.android.ui.theme.SuyoriBadges
 import io.suyori.android.ui.theme.SuyoriFormFactor
@@ -87,27 +95,52 @@ fun LibraryScreen(
     onOpenSearch: () -> Unit,
     onToast: (String) -> Unit,
     modifier: Modifier = Modifier,
+    viewCache: ProfileViewCache? = null,
 ) {
     val scope = rememberCoroutineScope()
     var selectedStatus by remember { mutableStateOf(WatchStatus.WATCH_STATUS_WATCHING) }
     var selectedDomain by remember { mutableStateOf<MediaDomain?>(null) }
-    var items by remember { mutableStateOf<List<CanonicalMedia>>(emptyList()) }
-    var conflicts by remember { mutableStateOf<List<SyncConflict>>(emptyList()) }
+    val initialCached = remember(selectedStatus, selectedDomain, viewCache) {
+        viewCache?.getLibraryPage(selectedStatus, selectedDomain)
+    }
+    var items by remember { mutableStateOf(initialCached.orEmpty()) }
+    var conflicts by remember { mutableStateOf(viewCache?.getSyncConflicts().orEmpty()) }
     var showConflictsSheet by remember { mutableStateOf(false) }
     var editingMedia by remember { mutableStateOf<CanonicalMedia?>(null) }
-    var loading by remember { mutableStateOf(true) }
+    var loading by remember { mutableStateOf(initialCached == null) }
     var syncing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var localRefresh by remember { mutableIntStateOf(0) }
-    var loadedKey by remember { mutableStateOf<Pair<WatchStatus, MediaDomain?>?>(null) }
+    var requestGen by remember { mutableIntStateOf(0) }
+    val scrollKey = "library:${selectedStatus.name}:${selectedDomain?.name ?: "ALL"}"
+    val initialScroll = remember(scrollKey, viewCache) {
+        viewCache?.getScrollPosition(scrollKey) ?: ScrollPosition()
+    }
+    val gridState = rememberLazyGridState(
+        initialFirstVisibleItemIndex = initialScroll.firstVisibleItemIndex,
+        initialFirstVisibleItemScrollOffset = initialScroll.firstVisibleItemScrollOffset,
+    )
+
+    DisposableEffect(scrollKey, viewCache) {
+        onDispose {
+            viewCache?.putScrollPosition(
+                scrollKey,
+                ScrollPosition(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset),
+            )
+        }
+    }
 
     LaunchedEffect(selectedStatus, selectedDomain, refreshSignal, localRefresh) {
-        val queryKey = selectedStatus to selectedDomain
-        if (loadedKey != queryKey) {
-            items = emptyList()
-            loadedKey = queryKey
+        val gen = ++requestGen
+        val cachedPage = viewCache?.getLibraryPage(selectedStatus, selectedDomain)
+        if (cachedPage != null) {
+            items = cachedPage
+            loading = false
+        } else {
+            // Preserve live items while switching only if none cached; clear cleanly on cold tab.
+            if (refreshSignal == 0 && localRefresh == 0) items = emptyList()
+            loading = true
         }
-        loading = true
         error = null
         try {
             val resp = withContext(Dispatchers.IO) {
@@ -121,22 +154,31 @@ fun LibraryScreen(
                     ),
                 )
             }
-            items = if (resp.media.isNotEmpty()) {
+            if (gen != requestGen) return@LaunchedEffect
+            val loaded = if (resp.media.isNotEmpty()) {
                 resp.media
             } else {
                 resp.entries.map { entry -> CanonicalMedia(ref = entry.media, profileEntry = entry) }
             }
-            conflicts = runCatching {
+            viewCache?.putLibraryPage(selectedStatus, selectedDomain, loaded)
+            items = loaded
+            val fetchedConflicts = runCatching {
                 withContext(Dispatchers.IO) {
                     profile.client.library.listSyncConflicts(ListSyncConflictsRequest(profile.profileId)).conflicts
                 }
-            }.getOrDefault(emptyList())
+            }.getOrNull()
+            if (gen == requestGen && fetchedConflicts != null) {
+                viewCache?.putSyncConflicts(fetchedConflicts)
+                conflicts = fetchedConflicts
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            error = "Check your connection and try again."
+            if (gen == requestGen && items.isEmpty()) {
+                error = "Check your connection and try again."
+            }
         } finally {
-            loading = false
+            if (gen == requestGen) loading = false
         }
     }
 
@@ -149,6 +191,7 @@ fun LibraryScreen(
         loading = loading,
         syncing = syncing,
         error = error,
+        gridState = gridState,
         onSelectStatus = { selectedStatus = it },
         onSelectDomain = { selectedDomain = it },
         onOpenConflicts = { showConflictsSheet = true },
@@ -265,8 +308,10 @@ internal fun LibraryScreenContent(
     onEditMedia: (CanonicalMedia) -> Unit,
     onOpenSearch: () -> Unit,
     modifier: Modifier = Modifier,
+    gridState: androidx.compose.foundation.lazy.grid.LazyGridState = rememberLazyGridState(),
 ) {
     val formFactor = LocalSuyoriFormFactor.current
+    val showSkeleton = rememberDelayedLoading(loading && items.isEmpty())
     val columns = when (formFactor) {
         SuyoriFormFactor.PhoneCompact -> 3
         SuyoriFormFactor.TabletMedium -> 4
@@ -274,6 +319,7 @@ internal fun LibraryScreenContent(
         SuyoriFormFactor.Tv -> 6
     }
     val horizontalPad = if (formFactor.isTv) 32.dp else 16.dp
+    val gridSpacing = if (formFactor.isTv) 18.dp else 12.dp
 
     Column(
         modifier = modifier
@@ -283,7 +329,10 @@ internal fun LibraryScreenContent(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPad),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 44.dp)
+                .padding(horizontal = horizontalPad),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -360,6 +409,12 @@ internal fun LibraryScreenContent(
                 message = error,
                 onRetry = onRetry,
             )
+            showSkeleton && items.isEmpty() -> LibraryGridSkeleton(
+                columns = columns,
+                horizontalPad = horizontalPad,
+                spacing = gridSpacing,
+            )
+            loading && items.isEmpty() -> Box(Modifier.fillMaxSize())
             !loading && items.isEmpty() -> EmptyState(
                 icon = Icons.Outlined.Bookmarks,
                 title = "Nothing in ${selectedStatus.displayLabel}",
@@ -368,9 +423,10 @@ internal fun LibraryScreenContent(
                 onAction = onOpenSearch,
             )
             else -> LazyVerticalGrid(
+                state = gridState,
                 columns = GridCells.Fixed(columns),
                 modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(if (formFactor.isTv) 18.dp else 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(gridSpacing),
                 verticalArrangement = Arrangement.spacedBy(if (formFactor.isTv) 20.dp else 16.dp),
                 contentPadding = PaddingValues(
                     start = horizontalPad,
