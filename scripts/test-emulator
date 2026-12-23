@@ -55,5 +55,11 @@ fi
 for animation in window_animation_scale transition_animation_scale animator_duration_scale; do
   adb shell settings put global "$animation" 0
 done
+adb shell settings put secure show_ime_with_hard_keyboard 0 || true
+adb shell svc power stayon true || true
+adb shell wm dismiss-keyguard || true
 adb shell input keyevent 82
-./gradlew :app:connectedDebugAndroidTest
+if ! ./gradlew :app:connectedDebugAndroidTest; then
+  adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp|InputMethod' | head -20 || true
+  exit 1
+fi

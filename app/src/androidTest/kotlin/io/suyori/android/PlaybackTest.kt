@@ -10,6 +10,7 @@ import android.view.PixelCopy
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -87,11 +88,16 @@ class PlaybackTest {
     }
 
     private fun awaitKeyboardHidden() {
+        ui.runOnUiThread {
+            val window = ui.activity.window
+            val imm = ui.activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.hideSoftInputFromWindow(window.decorView.windowToken, 0)
+        }
         await("keyboard dismissed") {
             ui.runOnUiThread {
                 val window = ui.activity.window
                 val insets = ViewCompat.getRootWindowInsets(window.decorView)
-                window.decorView.hasWindowFocus() && insets?.isVisible(WindowInsetsCompat.Type.ime()) != true
+                insets?.isVisible(WindowInsetsCompat.Type.ime()) != true
             }
         }
     }
