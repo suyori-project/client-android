@@ -129,7 +129,8 @@ fun ScheduleScreen(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            if (gen == requestGen && entries.isEmpty()) {
+            if (gen == requestGen && (cachedWeek == null || entries.isEmpty())) {
+                entries = emptyList()
                 error = "Check your connection and try again."
             }
         } finally {

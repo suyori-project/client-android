@@ -164,7 +164,8 @@ fun AppCoordinator(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            if (gen == homeRequestGen && shelves.isEmpty()) {
+            if (gen == homeRequestGen && (cachedShelves == null || shelves.isEmpty())) {
+                shelves = emptyList()
                 homeError = "Check your connection and try again."
             }
         } finally {

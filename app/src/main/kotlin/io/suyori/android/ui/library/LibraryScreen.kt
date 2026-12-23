@@ -176,7 +176,8 @@ fun LibraryScreen(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            if (gen == requestGen && items.isEmpty()) {
+            if (gen == requestGen && (cachedPage == null || items.isEmpty())) {
+                items = emptyList()
                 error = "Check your connection and try again."
             }
         } finally {

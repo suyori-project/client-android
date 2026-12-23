@@ -661,8 +661,10 @@ class VisualStabilityAndCacheTest {
             recordedPaths.clear()
             rule.onNodeWithText("Play Episode 1").performClick()
             rule.waitUntil(timeoutMillis = 5_000L) {
-                rule.onAllNodesWithTag("versions-header").fetchSemanticsNodes().isNotEmpty()
+                rule.onAllNodesWithTag("versions-header").fetchSemanticsNodes().isNotEmpty() &&
+                    recordedPaths.contains("/suyori.api.v1.PlaybackService/ListPlaybackOptions")
             }
+            rule.waitForIdle()
             assertEquals(
                 listOf("/suyori.api.v1.PlaybackService/ListPlaybackOptions"),
                 recordedPaths.filter { it.startsWith("/suyori.api.v1.") },
