@@ -41,10 +41,9 @@ import io.suyori.android.ui.streams.StreamSelectorContent
 import io.suyori.android.ui.theme.SuyoriPalette
 import io.suyori.android.ui.theme.SuyoriRadii
 import io.suyori.android.ui.theme.SuyoriTheme
-import io.suyori.bridge.media3Capabilities
 import io.suyori.core.CanonicalMedia
 import io.suyori.core.CanonicalRef
-import io.suyori.core.DecoderProbe
+import io.suyori.core.ClientCapabilities
 import io.suyori.core.EpisodeRef
 import io.suyori.core.LocalizedText
 import io.suyori.core.MediaDomain
@@ -492,15 +491,15 @@ class VisualStabilityAndCacheTest {
                         onProfileUpdated = {},
                         onSignOut = {},
                         capabilitiesProvider = {
-                            media3Capabilities(
-                                DecoderProbe(
-                                    videoCodecs = listOf("hevc"),
-                                    audioCodecs = listOf("aac"),
-                                    maxHeight = 1080,
-                                    maxBitDepth = 10,
-                                    maxAudioChannels = 2,
-                                    tv = false,
-                                ),
+                            ClientCapabilities(
+                                clientId = "suyori-android-test",
+                                platform = "android",
+                                playerEngine = "media3",
+                                videoCodecs = listOf("hevc"),
+                                audioCodecs = listOf("aac"),
+                                maxHeight = 1080,
+                                maxBitDepth = 10,
+                                maxAudioChannels = 2,
                             )
                         },
                     )
@@ -574,15 +573,15 @@ class VisualStabilityAndCacheTest {
                         onProfileUpdated = {},
                         onSignOut = {},
                         capabilitiesProvider = {
-                            media3Capabilities(
-                                DecoderProbe(
-                                    videoCodecs = listOf("hevc"),
-                                    audioCodecs = listOf("aac"),
-                                    maxHeight = 1080,
-                                    maxBitDepth = 10,
-                                    maxAudioChannels = 2,
-                                    tv = false,
-                                ),
+                            ClientCapabilities(
+                                clientId = "suyori-android-test",
+                                platform = "android",
+                                playerEngine = "media3",
+                                videoCodecs = listOf("hevc"),
+                                audioCodecs = listOf("aac"),
+                                maxHeight = 1080,
+                                maxBitDepth = 10,
+                                maxAudioChannels = 2,
                             )
                         },
                     )
@@ -666,15 +665,15 @@ class VisualStabilityAndCacheTest {
                         onProfileUpdated = {},
                         onSignOut = {},
                         capabilitiesProvider = {
-                            media3Capabilities(
-                                DecoderProbe(
-                                    videoCodecs = listOf("hevc"),
-                                    audioCodecs = listOf("aac"),
-                                    maxHeight = 1080,
-                                    maxBitDepth = 10,
-                                    maxAudioChannels = 2,
-                                    tv = false,
-                                ),
+                            ClientCapabilities(
+                                clientId = "suyori-android-test",
+                                platform = "android",
+                                playerEngine = "media3",
+                                videoCodecs = listOf("hevc"),
+                                audioCodecs = listOf("aac"),
+                                maxHeight = 1080,
+                                maxBitDepth = 10,
+                                maxAudioChannels = 2,
                             )
                         },
                     )
