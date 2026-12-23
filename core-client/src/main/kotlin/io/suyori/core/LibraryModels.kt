@@ -40,12 +40,67 @@ data class ListLibraryEntriesRequest(
     val domain: MediaDomain? = null,
     val statuses: List<WatchStatus> = emptyList(),
     val page: PageRequest? = null,
+    val includeMedia: Boolean = false,
 )
 
 @Serializable
 data class ListLibraryEntriesResponse(
     val entries: List<LibraryEntry> = emptyList(),
     val page: PageResponse? = null,
+    val media: List<CanonicalMedia> = emptyList(),
+)
+
+@Serializable
+data class DeleteLibraryEntryRequest(
+    val profileId: String,
+    val canonicalMediaId: String,
+)
+
+@Serializable
+data class DeleteLibraryEntryResponse(
+    val deleted: Boolean = false,
+)
+
+@Serializable
+data class SyncConflict(
+    val conflictId: String = "",
+    val profileId: String = "",
+    val media: CanonicalRef? = null,
+    val pluginId: String = "",
+    val fieldName: String = "",
+    val localValue: String = "",
+    val remoteValue: String = "",
+    val detectedAt: String? = null,
+)
+
+@Serializable
+data class ListSyncConflictsRequest(
+    val profileId: String,
+    val page: PageRequest? = null,
+)
+
+@Serializable
+data class ListSyncConflictsResponse(
+    val conflicts: List<SyncConflict> = emptyList(),
+    val page: PageResponse? = null,
+)
+
+@Serializable
+data class TriggerLibrarySyncRequest(
+    val profileId: String,
+    val pluginId: String? = null,
+    val pullRemote: Boolean = true,
+    val pushLocal: Boolean = true,
+)
+
+@Serializable
+data class TriggerLibrarySyncResponse(
+    val importedEntries: Int = 0,
+    val updatedEntries: Int = 0,
+    val deletedEntries: Int = 0,
+    val pushedEntries: Int = 0,
+    val openConflicts: Int = 0,
+    val syncedAt: String? = null,
 )
 
 @Serializable
@@ -89,6 +144,7 @@ data class MarkEpisodeWatchedResponse(
 data class ResolveSyncConflictRequest(
     val conflictId: String,
     val resolution: ConflictPolicy,
+    val profileId: String = "",
 )
 
 @Serializable
@@ -113,7 +169,21 @@ data class MediaMetadata(
     val communityScore: Float? = null,
     val artwork: List<Artwork> = emptyList(),
     val isAdult: Boolean = false,
-)
+    val backdropUrl: String? = null,
+    val nextAiringEpisode: Int? = null,
+    val nextAiringAt: String? = null,
+) {
+    fun posterUrl(): String? = artwork.firstOrNull {
+        it.kind.lowercase() in setOf("poster", "cover", "portrait") && it.url.isNotBlank()
+    }?.url ?: artwork.firstOrNull {
+        it.kind.lowercase() !in setOf("backdrop", "banner", "fanart", "background") && it.url.isNotBlank()
+    }?.url
+
+    fun resolvedBackdropUrl(): String? = backdropUrl?.takeIf { it.isNotBlank() }
+        ?: artwork.firstOrNull {
+            it.kind.lowercase() in setOf("backdrop", "banner", "fanart", "background") && it.url.isNotBlank()
+        }?.url
+}
 
 @Serializable
 data class EpisodeMetadata(
@@ -123,7 +193,15 @@ data class EpisodeMetadata(
     val airedAt: String? = null,
     val runtimeSeconds: Int? = null,
     val artwork: List<Artwork> = emptyList(),
-)
+    val stillUrl: String? = null,
+    val isFiller: Boolean? = null,
+    val isRecap: Boolean? = null,
+) {
+    fun primaryTitle(): String? = titles.firstOrNull { it.value.isNotBlank() }?.value
+    fun primarySynopsis(): String? = synopses.firstOrNull { it.value.isNotBlank() }?.value
+    fun resolvedStillUrl(): String? = stillUrl?.takeIf { it.isNotBlank() }
+        ?: artwork.firstOrNull { it.url.isNotBlank() }?.url
+}
 
 @Serializable
 data class CanonicalMedia(
@@ -132,9 +210,30 @@ data class CanonicalMedia(
     val profileEntry: LibraryEntry? = null,
 ) {
     fun primaryTitle(): String =
-        metadata?.titles?.firstOrNull()?.value
+        metadata?.titles?.firstOrNull { it.value.isNotBlank() }?.value
             ?: ref?.canonicalId?.takeIf { it.isNotBlank() }
             ?: "Untitled"
+
+    fun secondaryTitle(): String? {
+        val primary = primaryTitle()
+        return metadata?.titles?.firstOrNull { it.value.isNotBlank() && it.value != primary }?.value
+    }
+
+    fun primarySynopsis(): String? = metadata?.synopses?.firstOrNull { it.value.isNotBlank() }?.value
+    fun posterUrl(): String? = metadata?.posterUrl()
+    fun backdropUrl(): String? = metadata?.resolvedBackdropUrl()
+}
+
+@Serializable
+data class CanonicalMediaRelation(
+    val relationType: RelationType = RelationType.RELATION_TYPE_UNSPECIFIED,
+    val target: CanonicalRef? = null,
+    val titles: List<LocalizedText> = emptyList(),
+) {
+    fun primaryTitle(): String =
+        titles.firstOrNull { it.value.isNotBlank() }?.value
+            ?: target?.canonicalId?.takeIf { it.isNotBlank() }
+            ?: "Related title"
 }
 
 @Serializable
@@ -147,6 +246,28 @@ data class GetMediaRequest(
 data class GetMediaResponse(
     val media: CanonicalMedia? = null,
     val episodes: List<EpisodeMetadata> = emptyList(),
+    val relations: List<CanonicalMediaRelation> = emptyList(),
+)
+
+@Serializable
+data class AiringScheduleEntry(
+    val media: CanonicalMedia? = null,
+    val episode: EpisodeMetadata? = null,
+)
+
+@Serializable
+data class GetAiringScheduleRequest(
+    val startAt: String,
+    val endAt: String,
+    val domain: MediaDomain? = null,
+    val profileId: String? = null,
+    val page: PageRequest? = null,
+)
+
+@Serializable
+data class GetAiringScheduleResponse(
+    val entries: List<AiringScheduleEntry> = emptyList(),
+    val page: PageResponse? = null,
 )
 
 @Serializable

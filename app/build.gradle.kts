@@ -110,6 +110,10 @@ android {
         buildConfig = true
     }
 
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+
     sourceSets {
         getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("generated/jniLibs"))
         getByName("androidTest") {
@@ -152,7 +156,14 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material3:material3-window-size-class")
+    implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.foundation:foundation")
+
+    // Async image loading with bounded memory/disk cache (isolated OkHttp client)
+    val coilVersion = "3.1.0"
+    implementation("io.coil-kt.coil3:coil-compose:$coilVersion")
+    implementation("io.coil-kt.coil3:coil-network-okhttp:$coilVersion")
 
     // Compose for Android TV (Leanback D-pad navigation)
     implementation("androidx.tv:tv-material:1.0.0")
@@ -167,6 +178,12 @@ dependencies {
     implementation("net.java.dev.jna:jna:5.16.0@aar")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+
+    testImplementation(composeBom)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
 
     androidTestImplementation(composeBom)
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")

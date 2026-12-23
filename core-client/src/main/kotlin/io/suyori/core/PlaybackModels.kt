@@ -34,6 +34,55 @@ data class RankedStreamOption(
     val availability: AvailabilityState = AvailabilityState.AVAILABILITY_STATE_UNSPECIFIED,
     val predictedMode: DeliveryMode = DeliveryMode.DELIVERY_MODE_UNSPECIFIED,
     val sizeBytes: Long = 0,
+    val height: Int? = null,
+    val videoCodec: String? = null,
+    val audioCodec: String? = null,
+    val hdrProfile: HdrProfile? = null,
+    val audioChannels: Int? = null,
+    val dualAudio: Boolean? = null,
+    val audioLanguages: List<String> = emptyList(),
+    val subtitleLanguages: List<String> = emptyList(),
+    val releaseGroup: String? = null,
+    val revisionTag: String? = null,
+    val dolbyVisionProfile: DolbyVisionProfile? = null,
+    val perEpisodeSizeBytes: Long? = null,
+    val isSeasonPack: Boolean? = null,
+    val mergedIndexerIds: List<String> = emptyList(),
+    val contentIdentity: String? = null,
+    val bitDepth: Int? = null,
+    val sourceTier: String? = null,
+    val bitrateKbps: Int? = null,
+    val tags: List<String> = emptyList(),
+    val cacheProgress: CacheProgress? = null,
+    val acquisitionAllowed: Boolean = false,
+)
+
+@Serializable
+data class ListPlaybackOptionsRequest(
+    val profileId: String,
+    val canonicalMediaId: String,
+    val canonicalEpisodeId: String? = null,
+    val client: ClientCapabilities,
+    val bypassDiscoveryCache: Boolean = false,
+)
+
+@Serializable
+data class ListPlaybackOptionsResponse(
+    val options: List<RankedStreamOption> = emptyList(),
+    val trace: FallbackTrace? = null,
+)
+
+@Serializable
+data class ReportPlaybackFailureRequest(
+    val profileId: String,
+    val playbackSessionId: String,
+    val reason: PlaybackFailureReason,
+    val excludeOptionIds: List<String> = emptyList(),
+)
+
+@Serializable
+data class ReportPlaybackFailureResponse(
+    val playback: ResolvePlaybackResponse? = null,
 )
 
 @Serializable
@@ -83,6 +132,10 @@ data class ResolvePlaybackRequest(
     val canonicalEpisodeId: String? = null,
     val client: ClientCapabilities,
     val preferredOptionId: String? = null,
+    val excludeOptionIds: List<String> = emptyList(),
+    val bypassDiscoveryCache: Boolean = false,
+    val acquireUncached: Boolean = false,
+    val acquisitionSessionId: String? = null,
 )
 
 @Serializable
@@ -94,6 +147,12 @@ data class ResolvePlaybackResponse(
     val chapters: List<ChapterMark> = emptyList(),
     val trickplay: TrickplaySheet? = null,
     val trace: FallbackTrace? = null,
+    val fontUrls: List<String> = emptyList(),
+    val alternativeOptions: List<RankedStreamOption> = emptyList(),
+    val selectedOptionId: String = "",
+    val cacheProgress: CacheProgress? = null,
+    val acquisitionSessionId: String? = null,
+    val acquisitionExpiresAt: String? = null,
 )
 
 @Serializable

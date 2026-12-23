@@ -114,6 +114,59 @@ enum class AvailabilityState {
 }
 
 @Serializable
+enum class RelationType(val displayLabel: String) {
+    RELATION_TYPE_UNSPECIFIED("Related"),
+    RELATION_TYPE_PREQUEL("Prequel"),
+    RELATION_TYPE_SEQUEL("Sequel"),
+    RELATION_TYPE_SIDE_STORY("Side Story"),
+    RELATION_TYPE_SPIN_OFF("Spin-off"),
+    RELATION_TYPE_ADAPTATION("Adaptation"),
+    RELATION_TYPE_PARENT("Parent"),
+    RELATION_TYPE_SUMMARY("Summary"),
+    RELATION_TYPE_ALTERNATIVE("Alternative"),
+    RELATION_TYPE_COLLECTION("Collection"),
+}
+
+@Serializable
+enum class DolbyVisionProfile {
+    DOLBY_VISION_PROFILE_UNSPECIFIED,
+    DOLBY_VISION_PROFILE_DV_ONLY,
+    DOLBY_VISION_PROFILE_DV_HDR10,
+}
+
+@Serializable
+enum class CacheState {
+    CACHE_STATE_UNSPECIFIED,
+    CACHE_STATE_QUEUED,
+    CACHE_STATE_CACHING,
+    CACHE_STATE_READY,
+    CACHE_STATE_FAILED,
+}
+
+@Serializable
+data class CacheProgress(
+    val state: CacheState = CacheState.CACHE_STATE_UNSPECIFIED,
+    val progressPercent: Int? = null,
+    val retryAfterSeconds: Int = 0,
+)
+
+@Serializable
+enum class StreamSelectionMode {
+    STREAM_SELECTION_MODE_UNSPECIFIED,
+    STREAM_SELECTION_MODE_AUTO_BEST,
+    STREAM_SELECTION_MODE_ALWAYS_CHOOSE,
+}
+
+@Serializable
+enum class PlaybackFailureReason {
+    PLAYBACK_FAILURE_REASON_UNSPECIFIED,
+    PLAYBACK_FAILURE_REASON_TRANSPORT,
+    PLAYBACK_FAILURE_REASON_DECODE,
+    PLAYBACK_FAILURE_REASON_UNSUPPORTED,
+    PLAYBACK_FAILURE_REASON_TIMEOUT,
+}
+
+@Serializable
 enum class MediaSegmentKind {
     MEDIA_SEGMENT_KIND_UNSPECIFIED,
     MEDIA_SEGMENT_KIND_INTRO,

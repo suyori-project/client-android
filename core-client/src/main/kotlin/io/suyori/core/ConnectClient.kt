@@ -85,6 +85,12 @@ class SuyoriConnectClient(
         fun createProfile(request: CreateProfileRequest): CreateProfileResponse =
             rpc("ProfileService", "CreateProfile", request)
 
+        fun updateProfile(request: UpdateProfileRequest): UpdateProfileResponse =
+            rpc("ProfileService", "UpdateProfile", request)
+
+        fun deleteProfile(request: DeleteProfileRequest): DeleteProfileResponse =
+            rpc("ProfileService", "DeleteProfile", request)
+
         fun updatePlaybackPreferences(request: UpdatePlaybackPreferencesRequest): UpdatePlaybackPreferencesResponse =
             rpc("ProfileService", "UpdatePlaybackPreferences", request)
 
@@ -111,17 +117,29 @@ class SuyoriConnectClient(
         fun updateLibraryEntry(request: UpdateLibraryEntryRequest): UpdateLibraryEntryResponse =
             rpc("LibraryService", "UpdateLibraryEntry", request)
 
+        fun deleteLibraryEntry(request: DeleteLibraryEntryRequest): DeleteLibraryEntryResponse =
+            rpc("LibraryService", "DeleteLibraryEntry", request)
+
         fun markEpisodeWatched(request: MarkEpisodeWatchedRequest): MarkEpisodeWatchedResponse =
             rpc("LibraryService", "MarkEpisodeWatched", request)
 
+        fun listSyncConflicts(request: ListSyncConflictsRequest): ListSyncConflictsResponse =
+            rpc("LibraryService", "ListSyncConflicts", request)
+
         fun resolveSyncConflict(request: ResolveSyncConflictRequest): ResolveSyncConflictResponse =
             rpc("LibraryService", "ResolveSyncConflict", request)
+
+        fun triggerLibrarySync(request: TriggerLibrarySyncRequest): TriggerLibrarySyncResponse =
+            rpc("LibraryService", "TriggerLibrarySync", request)
     }
 
     // 4. MediaService
     val media = MediaServiceApi()
 
     inner class MediaServiceApi {
+        fun getAiringSchedule(request: GetAiringScheduleRequest): GetAiringScheduleResponse =
+            rpc("MediaService", "GetAiringSchedule", request)
+
         fun getMedia(request: GetMediaRequest): GetMediaResponse =
             rpc("MediaService", "GetMedia", request)
 
@@ -144,6 +162,12 @@ class SuyoriConnectClient(
     val playback = PlaybackServiceApi()
 
     inner class PlaybackServiceApi {
+        fun listPlaybackOptions(request: ListPlaybackOptionsRequest): ListPlaybackOptionsResponse =
+            rpc("PlaybackService", "ListPlaybackOptions", request)
+
+        fun reportPlaybackFailure(request: ReportPlaybackFailureRequest): ReportPlaybackFailureResponse =
+            rpc("PlaybackService", "ReportPlaybackFailure", request)
+
         fun fetchSubtitle(request: FetchSubtitleRequest): FetchSubtitleResponse =
             rpc("PlaybackService", "FetchSubtitle", request)
 
@@ -193,10 +217,11 @@ class SuyoriConnectClient(
             try {
                 when (val payload = item.payload) {
                     is OfflineMutation.EpisodeProgress -> {
-                        // Core auto-completes at 85%. Preserve an explicit unwatched value after a late seek.
+                        // Core auto-completes at 85%. Preserve explicit watched/unwatched toggles and late-seek states.
                         val duration = payload.durationSeconds ?: 0.0
                         val lateSeek = duration > 0.0 && (payload.positionSeconds ?: 0.0) >= duration * 0.85
-                        if (payload.canonicalEpisodeId.isNotBlank() && (payload.watched || lateSeek)) {
+                        val explicitToggle = payload.positionSeconds == null && payload.durationSeconds == null
+                        if (payload.canonicalEpisodeId.isNotBlank() && (payload.watched || lateSeek || explicitToggle)) {
                             library.markEpisodeWatched(payload.toMarkEpisodeWatchedRequest(item.idempotencyKey))
                         } else {
                             val sample = payload.toReportPlaybackProgressRequest(item.idempotencyKey, item.updatedAt)

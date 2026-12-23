@@ -48,6 +48,7 @@ class ProfileSync(
 
     fun retry() = submit()
     fun save(update: OfflineMutation.LibraryUpdate) = submit(update = update)
+    fun markEpisodeWatched(progress: OfflineMutation.EpisodeProgress) = submit(episodeProgress = progress)
     fun progress(sample: ProgressSample) = submit(sample = sample)
     fun stop(sessionId: String, sample: ProgressSample?, roomId: String?) =
         submit(sample = sample, stop = sessionId, leave = roomId)
@@ -60,6 +61,7 @@ class ProfileSync(
     private fun submit(
         sample: ProgressSample? = null,
         update: OfflineMutation.LibraryUpdate? = null,
+        episodeProgress: OfflineMutation.EpisodeProgress? = null,
         stop: String? = null,
         leave: String? = null,
     ) {
@@ -73,6 +75,10 @@ class ProfileSync(
                     update?.let {
                         require(it.profileId == profileId)
                         library.enqueueLibraryUpdate(it)
+                    }
+                    episodeProgress?.let {
+                        require(it.profileId == profileId)
+                        library.enqueueEpisodeProgress(it)
                     }
                     sample?.let {
                         playback.record(
@@ -94,7 +100,7 @@ class ProfileSync(
                         )
                         state.value = QueueStatus(size)
                     }
-                    if (sample != null || update != null || stop != null || leave != null) persist()
+                    if (sample != null || update != null || episodeProgress != null || stop != null || leave != null) persist()
 
                     try {
                         playback.flush(client)
@@ -106,6 +112,10 @@ class ProfileSync(
                         persist()
                     }
                 }
+            } catch (_: LinkageError) {
+                stop?.let(::releasePlayback)
+                leave?.let(::releaseRoom)
+                state.value = state.value.copy(error = "Missing a compatible native library.")
             } catch (_: ConnectRpcException) {
                 state.value = state.value.copy(error = "Sign in again to sync progress.")
             } catch (_: Exception) {
