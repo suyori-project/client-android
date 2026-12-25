@@ -26,13 +26,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.suyori.android.ui.theme.SuyoriMotion
 import io.suyori.android.ui.theme.SuyoriPalette
 import io.suyori.android.ui.theme.SuyoriRadii
+import io.suyori.android.ui.theme.SuyoriScrims
 import io.suyori.android.ui.theme.tabular
 import io.suyori.core.MediaSegment
 import io.suyori.core.MediaSegmentKind
@@ -256,11 +255,7 @@ private fun SideRipple(
     } else {
         RoundedCornerShape(topEndPercent = 50, bottomEndPercent = 50)
     }
-    val gradient = if (isForward) {
-        Brush.horizontalGradient(listOf(Color(0x00FFFFFF), Color(0x24FFFFFF)))
-    } else {
-        Brush.horizontalGradient(listOf(Color(0x24FFFFFF), Color(0x00FFFFFF)))
-    }
+    val gradient = if (isForward) SuyoriScrims.SeekRippleRight else SuyoriScrims.SeekRippleLeft
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(tween(SuyoriMotion.FastMs)),

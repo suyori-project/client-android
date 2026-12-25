@@ -130,7 +130,7 @@ fun AppCoordinator(
             onToast = ::showToast,
             onReleasePlayer = ::releasePlayer,
             onPlaybackError = { message ->
-                activePlayer = activePlayer?.copy(playbackError = message)
+                activePlayer = activePlayer?.copy(playbackError = message, retrying = false)
             },
             capabilitiesProvider = capabilitiesProvider,
         )
@@ -274,16 +274,19 @@ fun AppCoordinator(
             },
             onPlayNextEpisode = { nextRef -> requestPlay(playing.media, nextRef, playing.episodes) },
             onRetryPlayback = {
-                val continuation = playing.engine.currentContinuation()
-                val seekSeconds = continuation.positionSeconds.takeIf { it > 0.0 } ?: playing.engine.initialSeekSeconds
+                val current = activePlayer ?: return@ActivePlayerHost
+                if (current.retrying) return@ActivePlayerHost
+                activePlayer = current.copy(retrying = true)
+                val continuation = current.engine.currentContinuation()
+                val seekSeconds = continuation.positionSeconds.takeIf { it > 0.0 } ?: current.engine.initialSeekSeconds
                 playback.launch(
-                    media = playing.media,
-                    episode = playing.episode,
-                    episodes = playing.episodes,
-                    preferredOptionId = playing.engine.resolved.selectedOptionId.takeIf { it.isNotBlank() },
+                    media = current.media,
+                    episode = current.episode,
+                    episodes = current.episodes,
+                    preferredOptionId = current.engine.resolved.selectedOptionId.takeIf { it.isNotBlank() },
                     initialSeekSeconds = seekSeconds,
                     initialContinuation = continuation,
-                    onNaturalEnd = buildOnNaturalEnd(playing.media, playing.episode, playing.episodes),
+                    onNaturalEnd = buildOnNaturalEnd(current.media, current.episode, current.episodes),
                 )
             },
             onDismissStreamPicker = {

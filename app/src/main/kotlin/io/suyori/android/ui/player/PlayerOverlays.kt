@@ -6,15 +6,16 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,12 +26,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Forward10
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Replay10
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -42,23 +39,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.annotation.OptIn
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
-import io.suyori.android.player.PlayerEngine
-import io.suyori.android.player.PlayerSnapshot
 import io.suyori.android.ui.components.FrostedIconButton
 import io.suyori.android.ui.components.PrimaryActionPill
 import io.suyori.android.ui.components.SecondaryActionPill
@@ -108,8 +95,8 @@ internal fun PlayerBufferingOverlay(
 }
 
 /**
- * In-player error recovery overlay offering Retry and Choose version actions
- * without abruptly tearing down the player screen.
+ * In-player error recovery overlay offering Retry (with in-flight deduping) and
+ * Choose version actions without abruptly tearing down the player screen.
  */
 @Composable
 fun PlayerErrorRecoveryOverlay(
@@ -118,14 +105,15 @@ fun PlayerErrorRecoveryOverlay(
     onChooseVersion: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    retrying: Boolean = false,
 ) {
     val formFactor = LocalSuyoriFormFactor.current
     val retryFocus = remember { FocusRequester() }
     val horizontalPad = if (formFactor.isTv) SuyoriSpacing.TvSafeHorizontal else 20.dp
     val verticalPad = if (formFactor.isTv) SuyoriSpacing.TvSafeVertical else 16.dp
 
-    LaunchedEffect(formFactor.isTv) {
-        if (formFactor.isTv) {
+    LaunchedEffect(formFactor.isTv, retrying) {
+        if (formFactor.isTv && !retrying) {
             delay(50)
             runCatching { retryFocus.requestFocus() }
         }
@@ -183,15 +171,42 @@ fun PlayerErrorRecoveryOverlay(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                PrimaryActionPill(
-                    label = "Retry",
-                    icon = Icons.Outlined.Refresh,
-                    onClick = onRetry,
-                    modifier = Modifier.focusRequester(retryFocus),
-                )
+                if (retrying) {
+                    Row(
+                        modifier = Modifier
+                            .height(46.dp)
+                            .clip(CircleShape)
+                            .background(SuyoriPalette.SurfaceInteractive)
+                            .padding(horizontal = 22.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        SuyoriSpinner(
+                            size = 16.dp,
+                            strokeWidth = 2.dp,
+                            color = SuyoriPalette.TextSecondary,
+                            trackColor = SuyoriPalette.BorderDefault,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Retrying…",
+                            style = MaterialTheme.typography.labelLarge.tabular(),
+                            color = SuyoriPalette.TextSecondary,
+                            maxLines = 1,
+                        )
+                    }
+                } else {
+                    PrimaryActionPill(
+                        label = "Retry",
+                        icon = Icons.Outlined.Refresh,
+                        onClick = onRetry,
+                        modifier = Modifier.focusRequester(retryFocus),
+                    )
+                }
                 SecondaryActionPill(
                     label = "Choose version",
                     icon = Icons.Outlined.Layers,
+                    enabled = !retrying,
                     onClick = onChooseVersion,
                 )
             }
@@ -230,6 +245,7 @@ internal fun PlayerSkipSegmentPill(
 @Composable
 internal fun PlayerUpNextCard(
     nextEpisode: EpisodeMetadata,
+    mediaDomain: MediaDomain,
     hudVisible: Boolean,
     horizontalPad: Dp,
     onPlayNow: () -> Unit,
@@ -253,7 +269,7 @@ internal fun PlayerUpNextCard(
         StillArtwork(
             url = nextEpisode.resolvedStillUrl(),
             contentDescription = "Up next",
-            domain = MediaDomain.MEDIA_DOMAIN_ANIME,
+            domain = mediaDomain,
             modifier = Modifier.fillMaxWidth(),
         )
         Text(
@@ -264,131 +280,8 @@ internal fun PlayerUpNextCard(
             overflow = TextOverflow.Ellipsis,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PrimaryActionPill(
-                label = "Play Now",
-                onClick = onPlayNow,
-                modifier = Modifier.weight(1f),
-            )
-            SecondaryActionPill(
-                label = "Cancel",
-                onClick = onDismiss,
-            )
+            PrimaryActionPill(label = "Play Now", onClick = onPlayNow, modifier = Modifier.weight(1f))
+            SecondaryActionPill(label = "Cancel", onClick = onDismiss)
         }
     }
-}
-
-/** Centered touch transport controls (`-10s` · Play/Pause · `+10s`) with `>= 48.dp` targets. */
-@Composable
-internal fun MobileCenterTransportControls(
-    snapshot: PlayerSnapshot,
-    canControl: Boolean,
-    showBufferingSpinner: Boolean,
-    onTogglePlay: () -> Unit,
-    onSeek: (Double) -> Unit,
-    onHudInteraction: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier.pointerInput(Unit) { detectTapGestures { onHudInteraction() } },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(28.dp),
-    ) {
-        CenterTransportButton(Icons.Outlined.Replay10, "Rewind 10 seconds", 52.dp, 26.dp, canControl) {
-            onSeek(snapshot.position - 10.0)
-        }
-        Box(
-            modifier = Modifier
-                .size(64.dp)
-                .clip(CircleShape)
-                .background(SuyoriPalette.SurfaceFrosted)
-                .border(1.dp, SuyoriPalette.BorderDefault, CircleShape)
-                .semantics {
-                    role = Role.Button
-                    if (showBufferingSpinner) contentDescription = "Buffering"
-                }
-                .clickable(enabled = canControl, onClick = onTogglePlay),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (showBufferingSpinner) {
-                SuyoriSpinner(
-                    size = 30.dp,
-                    strokeWidth = 3.dp,
-                    color = SuyoriPalette.TextPrimary,
-                    trackColor = SuyoriPalette.ProgressTrack,
-                )
-            } else {
-                Icon(
-                    imageVector = if (snapshot.playWhenReady) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (snapshot.playWhenReady) "Pause" else "Play",
-                    tint = SuyoriPalette.TextPrimary,
-                    modifier = Modifier.size(34.dp),
-                )
-            }
-        }
-        CenterTransportButton(Icons.Outlined.Forward10, "Forward 10 seconds", 52.dp, 26.dp, canControl) {
-            onSeek(snapshot.position + 10.0)
-        }
-    }
-}
-
-@Composable
-private fun CenterTransportButton(
-    icon: ImageVector,
-    contentDescription: String,
-    size: Dp,
-    iconSize: Dp,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(SuyoriPalette.SurfaceFrosted)
-            .border(1.dp, SuyoriPalette.BorderDefault, CircleShape)
-            .semantics { role = Role.Button }
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = if (enabled) SuyoriPalette.TextPrimary else SuyoriPalette.TextDisabled,
-            modifier = Modifier.size(iconSize),
-        )
-    }
-}
-
-@OptIn(UnstableApi::class)
-@Composable
-internal fun PlayerVideoSurface(
-    engine: PlayerEngine,
-    aspectMode: VideoAspectMode,
-    modifier: Modifier = Modifier,
-) {
-    AndroidView(
-        factory = { ctx ->
-            PlayerView(ctx).apply {
-                useController = false
-                keepScreenOn = true
-                isFocusable = false
-                player = engine.player
-            }
-        },
-        update = { view ->
-            if (view.player !== engine.player) {
-                view.player = engine.player
-            }
-            view.resizeMode = when (aspectMode) {
-                VideoAspectMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-                VideoAspectMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-                VideoAspectMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-            }
-        },
-        onRelease = {
-            it.player = null
-            it.keepScreenOn = false
-        },
-        modifier = modifier,
-    )
 }

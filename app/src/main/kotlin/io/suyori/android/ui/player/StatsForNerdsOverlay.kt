@@ -2,6 +2,7 @@ package io.suyori.android.ui.player
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import io.suyori.android.player.PlayerEngine
 import io.suyori.android.player.PlayerSnapshot
@@ -79,6 +81,7 @@ internal fun StatsForNerdsContent(
             .clip(RoundedCornerShape(SuyoriRadii.Lg))
             .background(SuyoriPalette.StatsOverlayBg)
             .border(1.dp, SuyoriPalette.BorderDefault, RoundedCornerShape(SuyoriRadii.Lg))
+            .pointerInput(Unit) { detectTapGestures {} }
             .padding(14.dp)
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp),

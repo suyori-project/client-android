@@ -269,13 +269,14 @@ class PlayerM17Test {
             assertEquals(0, backCalls.get())
             assertFalse(engine.isReleased)
 
-            // Returning before timeout (ON_START) cancels the pending background release timer.
+            // Returning before timeout (ON_START) cancels the pending background release timer and reveals HUD.
             rule.mainClock.advanceTimeBy(2_000L)
             rule.runOnUiThread { fakeOwner.registry.handleLifecycleEvent(Lifecycle.Event.ON_START) }
             rule.mainClock.advanceTimeBy(10_000L)
             rule.waitForIdle()
             assertEquals(0, backCalls.get())
             assertFalse(engine.isReleased)
+            rule.onNodeWithContentDescription("Player settings").assertIsDisplayed()
 
             // Staying stopped past timeout cleanly triggers onBack to avoid leaked sessions.
             rule.runOnUiThread { fakeOwner.registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP) }
@@ -288,25 +289,29 @@ class PlayerM17Test {
     }
 
     @Test
-    fun playerRecoveryOverlayAndBufferingAndUnknownDurationRenderCleanly() {
+    fun playerRecoveryOverlayAndRetryingStateDedupeClicks() {
         var retries = 0
         var versions = 0
         var backs = 0
-
+        var retrying by mutableStateOf(false)
         rule.setContent {
             SuyoriTheme(isTv = false) {
                 PlayerErrorRecoveryOverlay(
-                    message = "Playback stopped (ERROR_CODE_IO_NETWORK_CONNECTION_FAILED).",
-                    onRetry = { retries++ },
+                    message = "Playback stopped.",
+                    onRetry = { retries++; retrying = true },
                     onChooseVersion = { versions++ },
                     onBack = { backs++ },
+                    retrying = retrying,
                 )
             }
         }
         rule.onNodeWithText("Playback couldn't continue").assertIsDisplayed()
-        rule.onNodeWithText("Retry").performClick()
         rule.onNodeWithText("Choose version").performClick()
         rule.onNodeWithContentDescription("Back").performClick()
+        rule.onNodeWithText("Retry").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Retrying…").assertIsDisplayed()
+        assertTrue(rule.onAllNodesWithText("Retry").fetchSemanticsNodes().isEmpty())
         assertEquals(1, retries)
         assertEquals(1, versions)
         assertEquals(1, backs)
@@ -356,8 +361,9 @@ class PlayerM17Test {
                 }
             }
             rule.waitForIdle()
-            // Unknown duration formats as --:--
+            // Unknown duration formats as --:-- and mobile HUD renders exactly ONE Pause button
             rule.onNodeWithText("00:00 / --:--").assertIsDisplayed()
+            assertEquals(1, rule.onAllNodesWithContentDescription("Pause").fetchSemanticsNodes().size)
 
             // Tapping top HUD bar absorbs tap and keeps HUD visible
             rule.onNodeWithText("Unknown Duration Test").performClick()
@@ -386,11 +392,7 @@ class PlayerM17Test {
 
     @Test
     fun bufferingOverlayShowsAccessibleIndicatorWhenVisible() {
-        rule.setContent {
-            SuyoriTheme(isTv = false) {
-                PlayerBufferingOverlay(visible = true)
-            }
-        }
+        rule.setContent { SuyoriTheme(isTv = false) { PlayerBufferingOverlay(visible = true) } }
         assertTrue(rule.onAllNodesWithContentDescription("Buffering").fetchSemanticsNodes().isNotEmpty())
     }
 }

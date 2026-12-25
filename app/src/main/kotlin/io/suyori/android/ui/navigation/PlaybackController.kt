@@ -160,6 +160,7 @@ internal class PlaybackController(
                     }
                     reservedSessionId = result.primaryStream?.sessionId
                     if (!route.isActive || !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                        clearRetrying()
                         return@withContext
                     }
                     if (result.selectedOptionId.isNotBlank() && result.selectedOptionId !in excludedIds) {
@@ -177,13 +178,20 @@ internal class PlaybackController(
                     )
                     reservedSessionId = null
                 } catch (_: LinkageError) {
-                    reportLaunchFailure("Missing a compatible native library")
+                    reportLaunchFailure("Playback isn't supported on this device. Try another version.")
                 } catch (_: Exception) {
                     reportLaunchFailure("Couldn't start playback. Try another version.")
                 } finally {
                     reservedSessionId?.let { profile.stop(it, null, null) }
                 }
             }
+        }
+    }
+
+    private fun clearRetrying() {
+        val current = getActivePlayer()
+        if (current != null && current.retrying) {
+            setActivePlayer(current.copy(retrying = false))
         }
     }
 
@@ -214,7 +222,7 @@ internal class PlaybackController(
             { reason -> handleFailover(target, media, episode, episodes, reason, onNaturalEnd) },
             onNaturalEnd,
         )
-        setActivePlayer(ActivePlayerState(engine, media, episode, episodes, excludedIds, playbackError = null))
+        setActivePlayer(ActivePlayerState(engine, media, episode, episodes, excludedIds, playbackError = null, retrying = false))
     }
 
     private fun handleFailover(

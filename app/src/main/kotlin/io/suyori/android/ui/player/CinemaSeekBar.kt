@@ -36,6 +36,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
@@ -52,6 +53,7 @@ import coil3.toBitmap
 import io.suyori.android.ui.theme.LocalSuyoriFormFactor
 import io.suyori.android.ui.theme.SuyoriPalette
 import io.suyori.android.ui.theme.SuyoriRadii
+import io.suyori.android.ui.theme.SuyoriSpacing
 import io.suyori.android.ui.theme.tabular
 import io.suyori.core.ChapterMark
 import io.suyori.core.MediaSegment
@@ -76,6 +78,7 @@ fun CinemaSeekBar(
     onSeek: (Double) -> Unit,
     onScrubbingChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    onSeekBy: ((Double) -> Unit)? = null,
 ) {
     val formFactor = LocalSuyoriFormFactor.current
     var scrubbing by remember { mutableStateOf(false) }
@@ -118,12 +121,12 @@ fun CinemaSeekBar(
                 when (event.nativeKeyEvent.keyCode) {
                     KeyEvent.KEYCODE_DPAD_LEFT -> {
                         dpadScrubVisible = true
-                        onSeek((position - 10.0).coerceAtLeast(0.0))
+                        onSeekBy?.invoke(-10.0) ?: onSeek((position - 10.0).coerceAtLeast(0.0))
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_RIGHT -> {
                         dpadScrubVisible = true
-                        onSeek((position + 10.0).coerceAtMost(safeDuration))
+                        onSeekBy?.invoke(10.0) ?: onSeek((position + 10.0).coerceAtMost(safeDuration))
                         true
                     }
                     else -> false
@@ -219,7 +222,7 @@ fun CinemaSeekBar(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            Canvas(modifier = Modifier.fillMaxWidth().height(16.dp)) {
+            Canvas(modifier = Modifier.fillMaxWidth().height(28.dp)) {
                 val trackHeight = if (scrubbing || focused) 6.dp.toPx() else 4.dp.toPx()
                 val cy = size.height / 2f
                 val top = cy - trackHeight / 2f
@@ -256,9 +259,22 @@ fun CinemaSeekBar(
                     }
                 }
                 val thumbRadius = if (scrubbing || focused) 8.dp.toPx() else 5.5.dp.toPx()
-                val tx = (size.width * activeFraction).coerceIn(thumbRadius, (size.width - thumbRadius).coerceAtLeast(thumbRadius))
+                val offsetGap = SuyoriSpacing.TvFocusRingOffset.toPx()
+                val ringStroke = SuyoriSpacing.TvFocusRingWidth.toPx()
+                val outerEdge = if (focused) thumbRadius + offsetGap + ringStroke else thumbRadius
+                val tx = (size.width * activeFraction).coerceIn(outerEdge, (size.width - outerEdge).coerceAtLeast(outerEdge))
                 if (focused) {
-                    drawCircle(color = SuyoriPalette.FocusRing.copy(alpha = 0.35f), radius = thumbRadius + 5.dp.toPx(), center = Offset(tx, cy))
+                    drawCircle(
+                        color = SuyoriPalette.FocusRingOffset,
+                        radius = thumbRadius + offsetGap,
+                        center = Offset(tx, cy),
+                    )
+                    drawCircle(
+                        color = SuyoriPalette.FocusRing,
+                        radius = thumbRadius + offsetGap + ringStroke / 2f,
+                        center = Offset(tx, cy),
+                        style = Stroke(width = ringStroke),
+                    )
                 }
                 drawCircle(color = SuyoriPalette.ProgressFill, radius = thumbRadius, center = Offset(tx, cy))
             }

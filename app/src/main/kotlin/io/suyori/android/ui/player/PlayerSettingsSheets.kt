@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,6 +50,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.suyori.android.player.PlayerEngine
 import io.suyori.android.player.PlayerSnapshot
@@ -201,42 +203,9 @@ fun PlayerSideSheet(
                         }
 
                         Spacer(Modifier.height(4.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text("Auto Next", style = MaterialTheme.typography.bodyMedium, color = SuyoriPalette.TextPrimary)
-                            Switch(
-                                checked = autoNext,
-                                onCheckedChange = onAutoNextChange,
-                                colors = SwitchDefaults.colors(checkedThumbColor = SuyoriPalette.PrimaryFg, checkedTrackColor = SuyoriPalette.Accent),
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text("Auto-skip intro", style = MaterialTheme.typography.bodyMedium, color = SuyoriPalette.TextPrimary)
-                            Switch(
-                                checked = autoSkipIntro,
-                                onCheckedChange = onAutoSkipIntroChange,
-                                colors = SwitchDefaults.colors(checkedThumbColor = SuyoriPalette.PrimaryFg, checkedTrackColor = SuyoriPalette.Accent),
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text("Auto-skip outro", style = MaterialTheme.typography.bodyMedium, color = SuyoriPalette.TextPrimary)
-                            Switch(
-                                checked = autoSkipOutro,
-                                onCheckedChange = onAutoSkipOutroChange,
-                                colors = SwitchDefaults.colors(checkedThumbColor = SuyoriPalette.PrimaryFg, checkedTrackColor = SuyoriPalette.Accent),
-                            )
-                        }
+                        SheetToggleRow("Auto next", autoNext, onAutoNextChange)
+                        SheetToggleRow("Auto-skip intro", autoSkipIntro, onAutoSkipIntroChange)
+                        SheetToggleRow("Auto-skip outro", autoSkipOutro, onAutoSkipOutroChange)
 
                         HorizontalDivider(color = SuyoriPalette.BorderSubtle)
                         SheetOptionRow(
@@ -258,6 +227,40 @@ fun PlayerSideSheet(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SheetToggleRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .suyoriRingFocus(shape = RoundedCornerShape(SuyoriRadii.Md), scaleOnFocus = 1.01f)
+            .clip(RoundedCornerShape(SuyoriRadii.Md))
+            .background(if (checked) SuyoriPalette.AccentMuted else SuyoriPalette.SurfaceOverlay)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (checked) SuyoriPalette.AccentHover else SuyoriPalette.TextPrimary,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = SuyoriPalette.PrimaryFg,
+                checkedTrackColor = SuyoriPalette.Accent,
+            ),
+        )
     }
 }
 
@@ -341,8 +344,9 @@ private fun RoomSheetContent(together: RoomController) {
         SelectionContainer {
             Text(room.roomId, style = MaterialTheme.typography.titleSmall.tabular(), color = SuyoriPalette.AccentHover)
         }
+        val count = room.participantProfileIds.size
         Text(
-            text = "${room.participantProfileIds.size} viewers",
+            text = if (count == 1) "1 viewer" else "$count viewers",
             style = MaterialTheme.typography.bodySmall.tabular(),
             color = SuyoriPalette.TextSecondary,
         )

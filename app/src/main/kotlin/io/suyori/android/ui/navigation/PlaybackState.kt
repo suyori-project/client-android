@@ -18,6 +18,7 @@ internal data class ActivePlayerState(
     val episodes: List<EpisodeMetadata>,
     val excludedOptionIds: MutableList<String>,
     val playbackError: String? = null,
+    val retrying: Boolean = false,
 )
 
 internal class StreamPickerState(

@@ -55,6 +55,7 @@ import io.suyori.android.ui.theme.suyoriRingFocus
 import io.suyori.android.ui.theme.tabular
 import io.suyori.core.ChapterMark
 import io.suyori.core.EpisodeMetadata
+import io.suyori.core.MediaDomain
 import io.suyori.core.MediaSegment
 import io.suyori.core.TrickplaySheet
 import java.time.LocalTime
@@ -101,6 +102,8 @@ fun CinemaHudOverlay(
     modifier: Modifier = Modifier,
     onHudInteraction: () -> Unit = {},
     showBufferingSpinner: Boolean = false,
+    onSeekBy: (Double) -> Unit = { onSeek(snapshot.position + it) },
+    mediaDomain: MediaDomain = MediaDomain.MEDIA_DOMAIN_UNSPECIFIED,
 ) {
     val formFactor = LocalSuyoriFormFactor.current
     val horizontalPad = if (formFactor.isTv) SuyoriSpacing.TvSafeHorizontal else 20.dp
@@ -197,7 +200,7 @@ fun CinemaHudOverlay(
                         canControl = canControl,
                         showBufferingSpinner = showBufferingSpinner,
                         onTogglePlay = onTogglePlay,
-                        onSeek = onSeek,
+                        onSeekBy = onSeekBy,
                         onHudInteraction = onHudInteraction,
                         modifier = Modifier.align(Alignment.Center),
                     )
@@ -229,6 +232,7 @@ fun CinemaHudOverlay(
                             enabled = canControl,
                             onSeek = onSeek,
                             onScrubbingChange = onScrubbingChange,
+                            onSeekBy = onSeekBy,
                         )
 
                         Row(
@@ -240,13 +244,15 @@ fun CinemaHudOverlay(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                FrostedIconButton(
-                                    icon = if (snapshot.playWhenReady) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = if (snapshot.playWhenReady) "Pause" else "Play",
-                                    enabled = canControl,
-                                    onClick = onTogglePlay,
-                                    modifier = Modifier.focusRequester(playButtonFocus),
-                                )
+                                if (formFactor.isTv) {
+                                    FrostedIconButton(
+                                        icon = if (snapshot.playWhenReady) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        contentDescription = if (snapshot.playWhenReady) "Pause" else "Play",
+                                        enabled = canControl,
+                                        onClick = onTogglePlay,
+                                        modifier = Modifier.focusRequester(playButtonFocus),
+                                    )
+                                }
                                 if (nextEpisode != null) {
                                     FrostedIconButton(
                                         icon = Icons.Outlined.SkipNext,
@@ -255,7 +261,9 @@ fun CinemaHudOverlay(
                                         onClick = onPlayNextEpisode,
                                     )
                                 }
-                                Spacer(Modifier.width(4.dp))
+                                if (formFactor.isTv || nextEpisode != null) {
+                                    Spacer(Modifier.width(4.dp))
+                                }
                                 Text(
                                     text = "${formatPlayerClock(snapshot.position)} / ${formatPlayerDuration(snapshot.duration)}",
                                     style = MaterialTheme.typography.bodySmall.tabular(),
@@ -321,6 +329,7 @@ fun CinemaHudOverlay(
         if (showUpNext) {
             PlayerUpNextCard(
                 nextEpisode = nextEpisode,
+                mediaDomain = mediaDomain,
                 hudVisible = hudVisible,
                 horizontalPad = horizontalPad,
                 onPlayNow = onPlayNextEpisode,

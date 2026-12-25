@@ -5,6 +5,7 @@ import io.suyori.android.ui.player.PlayerScreen
 import io.suyori.core.CanonicalMedia
 import io.suyori.core.EpisodeMetadata
 import io.suyori.core.EpisodeRef
+import io.suyori.core.MediaDomain
 
 @Composable
 internal fun ActivePlayerHost(
@@ -34,6 +35,10 @@ internal fun ActivePlayerHost(
         match?.primaryTitle()?.let { "Episode ${ep.episodeNumber} · $it" } ?: "Episode ${ep.episodeNumber}"
     }
 
+    val mediaDomain = playing.media.ref?.domain
+        ?: playing.media.metadata?.domain
+        ?: MediaDomain.MEDIA_DOMAIN_UNSPECIFIED
+
     PlayerScreen(
         engine = playing.engine,
         title = playing.media.primaryTitle(),
@@ -61,7 +66,9 @@ internal fun ActivePlayerHost(
         },
         onBack = onBack,
         playbackError = playing.playbackError,
+        retryingPlayback = playing.retrying,
         onRetryPlayback = onRetryPlayback,
+        mediaDomain = mediaDomain,
     )
     streamPicker?.let { picker ->
         StreamPickerOverlay(

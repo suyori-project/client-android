@@ -1,7 +1,6 @@
 package io.suyori.android.ui.player
 
 import android.app.Activity
-import android.content.pm.ActivityInfo
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
@@ -30,9 +29,6 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.util.UnstableApi
@@ -44,6 +40,7 @@ import io.suyori.android.ui.theme.LocalSuyoriFormFactor
 import io.suyori.android.ui.theme.SuyoriMotion
 import io.suyori.android.ui.theme.SuyoriPalette
 import io.suyori.core.EpisodeMetadata
+import io.suyori.core.MediaDomain
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -74,7 +71,9 @@ fun PlayerScreen(
     onPlayNextEpisode: () -> Unit,
     onBack: () -> Unit,
     playbackError: String? = null,
+    retryingPlayback: Boolean = false,
     onRetryPlayback: () -> Unit = {},
+    mediaDomain: MediaDomain = MediaDomain.MEDIA_DOMAIN_UNSPECIFIED,
     backgroundReleaseTimeoutMs: Long = BACKGROUND_RELEASE_TIMEOUT_MS,
 ) {
     val context = LocalContext.current
@@ -114,6 +113,7 @@ fun PlayerScreen(
 
     fun applyStageSeekDelta(zone: TapSeekZone, deltaSeconds: Double, showRipple: Boolean) {
         engine.seekBy(deltaSeconds)
+        snapshot = engine.tick()
         if (showRipple) {
             val now = System.currentTimeMillis()
             seekCombo = SeekComboAccumulator.onDoubleTap(seekCombo, zone, now)
@@ -142,23 +142,7 @@ fun PlayerScreen(
         }
     }
 
-    // Lock sensor landscape & hide system bars on Phone/Tablet; restore cleanly on exit.
-    DisposableEffect(activity, formFactor.isTv) {
-        val window = activity?.window
-        val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
-        val prevOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        if (!formFactor.isTv && activity != null) {
-            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller?.hide(WindowInsetsCompat.Type.systemBars())
-        }
-        onDispose {
-            if (!formFactor.isTv && activity != null) {
-                activity.requestedOrientation = prevOrientation
-                controller?.show(WindowInsetsCompat.Type.systemBars())
-            }
-        }
-    }
+    PlayerImmersiveSystemBarsEffect(activity = activity, isTv = formFactor.isTv)
 
     BackHandler {
         when {
@@ -180,6 +164,9 @@ fun PlayerScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
         backgroundReleaseJob?.cancel()
         backgroundReleaseJob = null
+        if (latestPlaybackError == null) {
+            touchHud()
+        }
     }
     DisposableEffect(engine) {
         onDispose {
@@ -235,9 +222,9 @@ fun PlayerScreen(
                         hasCaptions = snapshot.captions.isNotEmpty(),
                     )
                 ) {
-                    PlayerKeyAction.TogglePlayPause -> { engine.toggle(); touchHud(); true }
-                    PlayerKeyAction.Play -> { engine.play(); touchHud(); true }
-                    PlayerKeyAction.Pause -> { engine.pause(); touchHud(); true }
+                    PlayerKeyAction.TogglePlayPause -> { engine.toggle(); snapshot = engine.tick(); touchHud(); true }
+                    PlayerKeyAction.Play -> { engine.play(); snapshot = engine.tick(); touchHud(); true }
+                    PlayerKeyAction.Pause -> { engine.pause(); snapshot = engine.tick(); touchHud(); true }
                     is PlayerKeyAction.SeekDelta -> {
                         val zone = if (action.deltaSeconds < 0) TapSeekZone.REWIND else TapSeekZone.FORWARD
                         applyStageSeekDelta(zone, action.deltaSeconds, showRipple = !hudVisible)
@@ -277,6 +264,7 @@ fun PlayerScreen(
                                 val step = if (zone == TapSeekZone.REWIND) -SeekComboAccumulator.STEP_SECONDS else SeekComboAccumulator.STEP_SECONDS
                                 seekCombo = stacked
                                 engine.seekBy(step.toDouble())
+                                snapshot = engine.tick()
                                 return@detectTapGestures
                             }
                         }
@@ -290,6 +278,7 @@ fun PlayerScreen(
                         val step = if (zone == TapSeekZone.REWIND) -SeekComboAccumulator.STEP_SECONDS else SeekComboAccumulator.STEP_SECONDS
                         seekCombo = next
                         engine.seekBy(step.toDouble())
+                        snapshot = engine.tick()
                     },
                 )
             },
@@ -321,12 +310,13 @@ fun PlayerScreen(
                 nextEpisode = nextEpisode,
                 nextEpisodeDismissed = nextEpisodeDismissed,
                 onBack = onBack,
-                onTogglePlay = { engine.toggle(); touchHud() },
-                onSeek = { engine.seek(it); touchHud() },
+                onTogglePlay = { engine.toggle(); snapshot = engine.tick(); touchHud() },
+                onSeek = { engine.seek(it); snapshot = engine.tick(); touchHud() },
                 onScrubbingChange = { scrubbing = it; touchHud() },
                 onSkipSegment = { endSeconds ->
                     snapshot.skip?.let(autoSkipTracker::markSkipped)
                     engine.seek(endSeconds)
+                    snapshot = engine.tick()
                     touchHud()
                 },
                 onPlayNextEpisode = onPlayNextEpisode,
@@ -342,6 +332,8 @@ fun PlayerScreen(
                 playButtonFocus = playButtonFocus,
                 onHudInteraction = { touchHud() },
                 showBufferingSpinner = showBufferingSpinner,
+                onSeekBy = { delta -> engine.seekBy(delta); snapshot = engine.tick(); touchHud() },
+                mediaDomain = mediaDomain,
             )
         } else {
             PlayerErrorRecoveryOverlay(
@@ -352,6 +344,7 @@ fun PlayerScreen(
                     onOpenVersions(pos)
                 },
                 onBack = onBack,
+                retrying = retryingPlayback,
             )
         }
 
