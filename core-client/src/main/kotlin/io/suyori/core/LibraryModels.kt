@@ -7,6 +7,14 @@ import kotlinx.serialization.Serializable
 // ---------------------------------------------------------------------------
 
 @Serializable
+data class PlaybackResumeState(
+    val canonicalEpisodeId: String? = null,
+    val positionSeconds: Double = 0.0,
+    val durationSeconds: Double = 0.0,
+    val updatedAt: String? = null,
+)
+
+@Serializable
 data class LibraryEntry(
     val profileId: String = "",
     val media: CanonicalRef? = null,
@@ -21,6 +29,7 @@ data class LibraryEntry(
     val notes: String = "",
     val isPrivate: Boolean = false,
     val customLists: List<String> = emptyList(),
+    val resume: PlaybackResumeState? = null,
 )
 
 @Serializable
@@ -250,6 +259,7 @@ data class GetMediaResponse(
     val media: CanonicalMedia? = null,
     val episodes: List<EpisodeMetadata> = emptyList(),
     val relations: List<CanonicalMediaRelation> = emptyList(),
+    val episodeProgress: List<PlaybackResumeState> = emptyList(),
 )
 
 @Serializable

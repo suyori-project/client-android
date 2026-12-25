@@ -44,6 +44,7 @@ import io.suyori.android.ui.library.LibraryScreenContent
 import io.suyori.android.ui.navigation.AdaptiveShell
 import io.suyori.android.ui.navigation.TopDestination
 import io.suyori.android.ui.player.CinemaHudOverlay
+import io.suyori.android.ui.player.PlayerErrorRecoveryOverlay
 import io.suyori.android.ui.player.StatsForNerdsContent
 import io.suyori.android.ui.schedule.LocalAiringItem
 import io.suyori.android.ui.schedule.ScheduleScreenContent
@@ -482,6 +483,28 @@ class ScreenshotRenderTest {
                 false, "Beyond the Northern Ridge", "Episode 3 · Frostline", hudSnapshot().copy(skip = null),
                 ScreenshotFixtures.sampleChapters, ScreenshotFixtures.sampleSegments, null, null, true,
                 null, true, {}, {}, {}, {}, {}, {}, {}, {}, remember { FocusRequester() },
+            )
+        }
+    }
+
+    @Test @Config(qualifiers = "w844dp-h390dp-xhdpi") fun playerHudVisibleMobile() = capture("player-hud-visible-mobile") {
+        Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF102A43), Color(0xFF243B53), SuyoriPalette.CanvasBase)))) {
+            CinemaHudOverlay(
+                true, "Beyond the Northern Ridge", "Episode 3 · Frostline", hudSnapshot(),
+                ScreenshotFixtures.sampleChapters, ScreenshotFixtures.sampleSegments, null, null, true,
+                ScreenshotFixtures.detailEpisodes.last(), true,
+                {}, {}, {}, {}, {}, {}, {}, {}, remember { FocusRequester() },
+            )
+        }
+    }
+
+    @Test @Config(qualifiers = "w844dp-h390dp-xhdpi") fun playerErrorRecoveryMobile() = capture("player-error-recovery-mobile") {
+        Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF102A43), Color(0xFF243B53), SuyoriPalette.CanvasBase)))) {
+            PlayerErrorRecoveryOverlay(
+                message = "No alternate stream available. Retry or choose another version.",
+                onRetry = {},
+                onChooseVersion = {},
+                onBack = {},
             )
         }
     }

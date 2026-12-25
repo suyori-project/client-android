@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -76,10 +78,12 @@ fun PlayerSideSheet(
     snapshot: PlayerSnapshot,
     aspectMode: VideoAspectMode,
     autoNext: Boolean,
-    autoSkip: Boolean,
+    autoSkipIntro: Boolean,
+    autoSkipOutro: Boolean,
     onAspectChange: (VideoAspectMode) -> Unit,
     onAutoNextChange: (Boolean) -> Unit,
-    onAutoSkipChange: (Boolean) -> Unit,
+    onAutoSkipIntroChange: (Boolean) -> Unit,
+    onAutoSkipOutroChange: (Boolean) -> Unit,
     onOpenTogether: () -> Unit,
     onToggleStatsForNerds: () -> Unit,
     onDismiss: () -> Unit,
@@ -112,6 +116,8 @@ fun PlayerSideSheet(
                 .background(SuyoriPalette.SurfaceFrosted)
                 .border(1.dp, SuyoriPalette.BorderSubtle)
                 .pointerInput(Unit) { detectTapGestures {} }
+                .displayCutoutPadding()
+                .navigationBarsPadding()
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -212,10 +218,22 @@ fun PlayerSideSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text("Auto Skip Intro / Outro", style = MaterialTheme.typography.bodyMedium, color = SuyoriPalette.TextPrimary)
+                            Text("Auto-skip intro", style = MaterialTheme.typography.bodyMedium, color = SuyoriPalette.TextPrimary)
                             Switch(
-                                checked = autoSkip,
-                                onCheckedChange = onAutoSkipChange,
+                                checked = autoSkipIntro,
+                                onCheckedChange = onAutoSkipIntroChange,
+                                colors = SwitchDefaults.colors(checkedThumbColor = SuyoriPalette.PrimaryFg, checkedTrackColor = SuyoriPalette.Accent),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("Auto-skip outro", style = MaterialTheme.typography.bodyMedium, color = SuyoriPalette.TextPrimary)
+                            Switch(
+                                checked = autoSkipOutro,
+                                onCheckedChange = onAutoSkipOutroChange,
                                 colors = SwitchDefaults.colors(checkedThumbColor = SuyoriPalette.PrimaryFg, checkedTrackColor = SuyoriPalette.Accent),
                             )
                         }

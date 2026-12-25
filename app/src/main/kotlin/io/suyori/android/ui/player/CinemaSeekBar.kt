@@ -183,7 +183,7 @@ fun CinemaSeekBar(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(28.dp)
+                .height(48.dp)
                 .then(
                     if (enabled && safeDuration > 0.0) {
                         Modifier
@@ -229,19 +229,19 @@ fun CinemaSeekBar(
                 if (bufferFraction > 0f) {
                     drawRoundRect(SuyoriPalette.ProgressBuffer, Offset(0f, top), Size(size.width * bufferFraction, trackHeight), radius)
                 }
+                if (activeFraction > 0f) {
+                    drawRoundRect(SuyoriPalette.ProgressFill, Offset(0f, top), Size(size.width * activeFraction, trackHeight), radius)
+                }
                 if (safeDuration > 0.0) {
                     segments.forEach { seg ->
                         if (seg.kind != MediaSegmentKind.MEDIA_SEGMENT_KIND_UNSPECIFIED) {
                             val sx = ((seg.startSeconds / safeDuration).coerceIn(0.0, 1.0) * size.width).toFloat()
                             val ex = ((seg.endSeconds / safeDuration).coerceIn(0.0, 1.0) * size.width).toFloat()
                             if (ex > sx) {
-                                drawRoundRect(SuyoriPalette.SkipSegment.copy(alpha = 0.85f), Offset(sx, top), Size(ex - sx, trackHeight), radius)
+                                drawRoundRect(SuyoriPalette.SkipSegment.copy(alpha = 0.9f), Offset(sx, top), Size(ex - sx, trackHeight), radius)
                             }
                         }
                     }
-                }
-                if (activeFraction > 0f) {
-                    drawRoundRect(SuyoriPalette.ProgressFill, Offset(0f, top), Size(size.width * activeFraction, trackHeight), radius)
                 }
                 if (safeDuration > 0.0) {
                     val d = 3.5.dp.toPx()
@@ -313,9 +313,14 @@ private fun TrickplayTilePreview(
 }
 
 fun formatPlayerClock(seconds: Double): String {
+    if (!seconds.isFinite() || seconds <= 0.0) return "00:00"
     val total = seconds.toLong().coerceAtLeast(0)
     val h = total / 3600
     val m = (total % 3600) / 60
     val s = total % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
 }
+
+/** Formats unknown or unloaded duration (`<= 0` or non-finite) as `--:--`. */
+fun formatPlayerDuration(durationSeconds: Double): String =
+    if (!durationSeconds.isFinite() || durationSeconds <= 0.0) "--:--" else formatPlayerClock(durationSeconds)
