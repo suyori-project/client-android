@@ -217,7 +217,7 @@ class PlayerEngine(
         val message = if (revoked) {
             "Playback access expired. Try playing again."
         } else {
-            "Playback couldn't continue. Retry or choose another version."
+            "The stream stopped unexpectedly. Retry or choose another version."
         }
         deliverError(message)
     }

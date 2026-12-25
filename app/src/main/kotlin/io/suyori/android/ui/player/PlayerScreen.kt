@@ -362,7 +362,7 @@ fun PlayerScreen(
                 onClose = { showStats = false },
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(start = if (formFactor.isTv) 48.dp else 20.dp, top = if (formFactor.isTv) 80.dp else 72.dp),
+                    .padding(start = if (formFactor.isTv) 48.dp else 20.dp, top = if (formFactor.isTv) 80.dp else 60.dp),
             )
         }
 

@@ -538,7 +538,7 @@ class ScreenshotRenderTest {
                 sessionId = "sess-9a4f8b2c",
                 trace = richTrace,
                 onClose = {},
-                modifier = Modifier.align(Alignment.TopStart).padding(start = 20.dp, top = 72.dp),
+                modifier = Modifier.align(Alignment.TopStart).padding(start = 20.dp, top = 60.dp),
             )
         }
     }
