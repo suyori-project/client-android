@@ -58,6 +58,14 @@ private fun streamClient(serverBaseUrl: String, streamUrl: String, headers: Map<
         }.build()
 }
 
+@OptIn(UnstableApi::class)
+internal fun streamMimeType(container: String, streamUrl: String): String? {
+    if (container.equals("hls", ignoreCase = true)) return MimeTypes.APPLICATION_M3U8
+    val path = streamUrl.substringBefore('?').substringBefore('#')
+    if (path.endsWith(".m3u8", ignoreCase = true)) return MimeTypes.APPLICATION_M3U8
+    return null
+}
+
 private fun subtitleMime(format: String) = when (format.lowercase()) {
     "ass", "ssa" -> MimeTypes.TEXT_SSA
     "srt", "subrip" -> MimeTypes.APPLICATION_SUBRIP
@@ -84,6 +92,7 @@ internal class PlaybackMedia(
     val item: MediaItem = MediaItem.Builder()
         .setUri(streamUrl.toUri())
         .setMediaId(stream.sessionId)
+        .apply { streamMimeType(stream.container, streamUrl)?.let(::setMimeType) }
         .setSubtitleConfigurations(subtitles.mapIndexedNotNull(::caption))
         .build()
 

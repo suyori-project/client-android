@@ -5,13 +5,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -27,16 +25,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.suyori.android.bridge.deviceCapabilities
 import io.suyori.android.session.ProfileSync
 import io.suyori.android.session.ProfileViewCacheStore
-import io.suyori.android.session.ScrollPosition
 import io.suyori.android.ui.auth.OidcCallback
 import io.suyori.android.ui.components.SuyoriToastBanner
-import io.suyori.android.ui.details.TitleDetailsScreen
-import io.suyori.android.ui.home.HomeScreen
-import io.suyori.android.ui.library.LibraryScreen
-import io.suyori.android.ui.library.ProfileSettingsScreen
-import io.suyori.android.ui.library.SearchScreen
-import io.suyori.android.ui.player.PlayerScreen
-import io.suyori.android.ui.schedule.ScheduleScreen
 import io.suyori.android.ui.theme.SuyoriMotion
 import io.suyori.core.CanonicalMedia
 import io.suyori.core.ClientCapabilities
@@ -44,10 +34,11 @@ import io.suyori.core.EpisodeMetadata
 import io.suyori.core.EpisodeRef
 import io.suyori.core.GetLayoutRequest
 import io.suyori.core.GetMediaRequest
-import io.suyori.core.OfflineMutation
+import io.suyori.core.PlaybackPreferences
 import io.suyori.core.Profile
-import io.suyori.core.RenderedShelf
 import io.suyori.core.StreamSelectionMode
+import io.suyori.core.UpdatePlaybackPreferencesRequest
+import io.suyori.core.resolveInitialSeekSeconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -87,6 +78,12 @@ fun AppCoordinator(
     var refreshSignal by remember { mutableIntStateOf(0) }
     var toast by remember { mutableStateOf<String?>(null) }
     var autoNextEnabled by remember { mutableStateOf(true) }
+    var autoSkipIntro by remember(activeProfile.profileId, activeProfile.playbackPreferences?.autoSkipIntro) {
+        mutableStateOf(activeProfile.playbackPreferences?.autoSkipIntro == true)
+    }
+    var autoSkipOutro by remember(activeProfile.profileId, activeProfile.playbackPreferences?.autoSkipOutro) {
+        mutableStateOf(activeProfile.playbackPreferences?.autoSkipOutro == true)
+    }
     var streamPicker by remember { mutableStateOf<StreamPickerState?>(null) }
     var activePlayer by remember { mutableStateOf<ActivePlayerState?>(null) }
     var acquireState by remember { mutableStateOf(AcquireUiState()) }
@@ -99,6 +96,23 @@ fun AppCoordinator(
         current.engine.release()
         if (!reason.isNullOrBlank()) showToast(reason)
         refreshSignal++
+    }
+
+    fun persistAutoSkipPrefs(skipIntro: Boolean, skipOutro: Boolean) {
+        val next = (activeProfile.playbackPreferences ?: PlaybackPreferences()).copy(autoSkipIntro = skipIntro, autoSkipOutro = skipOutro)
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    profile.client.profiles.updatePlaybackPreferences(UpdatePlaybackPreferencesRequest(profile.profileId, next))
+                }
+            }.onSuccess { it.profile?.let(onProfileUpdated) }
+        }
+    }
+
+    fun savedResumeSeconds(media: CanonicalMedia, episode: EpisodeRef?): Double {
+        val mediaId = media.ref?.canonicalId.orEmpty()
+        val detailProgress = viewCache.getMediaDetail(mediaId)?.episodeProgress.orEmpty()
+        return resolveInitialSeekSeconds(media, episode?.canonicalEpisodeId, detailProgress)
     }
 
     val playback = remember(profile, tv) {
@@ -115,6 +129,9 @@ fun AppCoordinator(
             setAcquireState = { acquireState = it },
             onToast = ::showToast,
             onReleasePlayer = ::releasePlayer,
+            onPlaybackError = { message ->
+                activePlayer = activePlayer?.copy(playbackError = message, retrying = false)
+            },
             capabilitiesProvider = capabilitiesProvider,
         )
     }
@@ -192,15 +209,17 @@ fun AppCoordinator(
     )
 
     requestPlay = { media, episode, episodes ->
+        val resumeSeconds = savedResumeSeconds(media, episode)
         val alwaysChoose = activeProfile.playbackPreferences?.streamSelectionMode ==
             StreamSelectionMode.STREAM_SELECTION_MODE_ALWAYS_CHOOSE
         if (alwaysChoose) {
-            playback.openStreamSelector(media, episode, episodes)
+            playback.openStreamSelector(media, episode, episodes, savedPositionSeconds = resumeSeconds)
         } else {
             playback.launch(
                 media,
                 episode,
                 episodes,
+                initialSeekSeconds = resumeSeconds,
                 onNaturalEnd = buildOnNaturalEnd(media, episode, episodes),
             )
         }
@@ -220,8 +239,9 @@ fun AppCoordinator(
                     val eid = ep.episodeRef?.canonicalEpisodeId ?: return@firstOrNull false
                     eid !in watched
                 } ?: detail.episodes.firstOrNull()
+                val resumeSeconds = resolveInitialSeekSeconds(full, nextEp?.episodeRef?.canonicalEpisodeId, detail.episodeProgress)
                 if (forceVersions) {
-                    playback.openStreamSelector(full, nextEp?.episodeRef, detail.episodes)
+                    playback.openStreamSelector(full, nextEp?.episodeRef, detail.episodes, savedPositionSeconds = resumeSeconds)
                 } else {
                     requestPlay(full, nextEp?.episodeRef, detail.episodes)
                 }
@@ -233,51 +253,48 @@ fun AppCoordinator(
 
     val playing = activePlayer
     if (playing != null) {
-        val currentEpIdx = playing.episode?.let { ep ->
-            playing.episodes.indexOfFirst { it.episodeRef?.canonicalEpisodeId == ep.canonicalEpisodeId }
-        } ?: -1
-        val nextEpisode = if (currentEpIdx >= 0) playing.episodes.getOrNull(currentEpIdx + 1) else null
-        val epSubtitle = playing.episode?.let { ep ->
-            val match = playing.episodes.firstOrNull { it.episodeRef?.canonicalEpisodeId == ep.canonicalEpisodeId }
-            match?.primaryTitle()?.let { "Episode ${ep.episodeNumber} · $it" } ?: "Episode ${ep.episodeNumber}"
-        }
-        val autoSkip = activeProfile.playbackPreferences?.autoSkipIntro == true ||
-            activeProfile.playbackPreferences?.autoSkipOutro == true
-
-        PlayerScreen(
-            engine = playing.engine,
-            title = playing.media.primaryTitle(),
-            subtitle = epSubtitle,
-            nextEpisode = nextEpisode,
+        ActivePlayerHost(
+            playing = playing,
             autoNextEnabled = autoNextEnabled,
-            autoSkipEnabled = autoSkip,
+            autoSkipIntroEnabled = autoSkipIntro,
+            autoSkipOutroEnabled = autoSkipOutro,
             toastMessage = toast,
+            streamPicker = streamPicker,
+            acquireState = acquireState,
+            playback = playback,
+            buildOnNaturalEnd = ::buildOnNaturalEnd,
             onAutoNextChange = { autoNextEnabled = it },
-            onOpenVersions = { pos ->
-                playback.openStreamSelector(
-                    playing.media, playing.episode, playing.episodes,
-                    savedPositionSeconds = pos,
-                    activeOptionId = playing.engine.resolved.selectedOptionId,
+            onAutoSkipIntroChange = { enabled ->
+                autoSkipIntro = enabled
+                persistAutoSkipPrefs(enabled, autoSkipOutro)
+            },
+            onAutoSkipOutroChange = { enabled ->
+                autoSkipOutro = enabled
+                persistAutoSkipPrefs(autoSkipIntro, enabled)
+            },
+            onPlayNextEpisode = { nextRef -> requestPlay(playing.media, nextRef, playing.episodes) },
+            onRetryPlayback = {
+                val current = activePlayer ?: return@ActivePlayerHost
+                if (current.retrying) return@ActivePlayerHost
+                activePlayer = current.copy(retrying = true)
+                val continuation = current.engine.currentContinuation()
+                val seekSeconds = continuation.positionSeconds.takeIf { it > 0.0 } ?: current.engine.initialSeekSeconds
+                playback.launch(
+                    media = current.media,
+                    episode = current.episode,
+                    episodes = current.episodes,
+                    preferredOptionId = current.engine.resolved.selectedOptionId.takeIf { it.isNotBlank() },
+                    initialSeekSeconds = seekSeconds,
+                    initialContinuation = continuation,
+                    onNaturalEnd = buildOnNaturalEnd(current.media, current.episode, current.episodes),
                 )
             },
-            onPlayNextEpisode = {
-                val nextRef = nextEpisode?.episodeRef ?: return@PlayerScreen
-                requestPlay(playing.media, nextRef, playing.episodes)
+            onDismissStreamPicker = {
+                playback.cancelAcquire()
+                streamPicker = null
             },
             onBack = { releasePlayer() },
         )
-        streamPicker?.let { picker ->
-            StreamPickerOverlay(
-                picker = picker,
-                acquireState = acquireState,
-                playback = playback,
-                buildOnNaturalEnd = ::buildOnNaturalEnd,
-                onDismiss = {
-                    playback.cancelAcquire()
-                    streamPicker = null
-                },
-            )
-        }
         return
     }
 
@@ -308,7 +325,7 @@ fun AppCoordinator(
             },
         ) {
             if (activeDetailId != null) {
-                TitleDetailsScreen(
+                CoordinatorDetailHost(
                     profile = profile,
                     canonicalMediaId = activeDetailId,
                     refreshSignal = refreshSignal,
@@ -316,114 +333,56 @@ fun AppCoordinator(
                     viewCache = viewCache,
                     onBack = { if (detailsStack.isNotEmpty()) detailsStack.removeAt(detailsStack.lastIndex) },
                     onPlay = { media, ep, eps -> requestPlay(media, ep, eps) },
-                    onOpenVersions = { media, ep, eps -> playback.openStreamSelector(media, ep, eps) },
-                    onOpenRelated = { relatedId -> detailsStack.add(relatedId) },
-                    onToggleEpisodeWatched = { media, ep, watched ->
-                        val mediaId = media.ref?.canonicalId ?: return@TitleDetailsScreen
-                        val episodeId = ep.canonicalEpisodeId.takeIf { it.isNotBlank() } ?: return@TitleDetailsScreen
-                        profile.markEpisodeWatched(
-                            OfflineMutation.EpisodeProgress(
-                                profileId = profile.profileId,
-                                canonicalMediaId = mediaId,
-                                canonicalEpisodeId = episodeId,
-                                watched = watched,
-                            ),
-                        )
-                        showToast(if (watched) "Marked watched" else "Marked unwatched")
+                    onOpenVersions = { media, ep, eps ->
+                        playback.openStreamSelector(media, ep, eps, savedPositionSeconds = savedResumeSeconds(media, ep))
                     },
+                    onOpenRelated = { relatedId -> detailsStack.add(relatedId) },
                     onToast = ::showToast,
                 )
             } else {
-                when (currentTab) {
-                    TopDestination.HOME, TopDestination.ANIME, TopDestination.SHOWS, TopDestination.MOVIES -> key(homePlacement) {
-                        val savedHomeScroll = remember(homePlacement, viewCache) {
-                            viewCache.getScrollPosition("home:$homePlacement")
-                        }
-                        val homeListState = rememberLazyListState(
-                            initialFirstVisibleItemIndex = savedHomeScroll.firstVisibleItemIndex,
-                            initialFirstVisibleItemScrollOffset = savedHomeScroll.firstVisibleItemScrollOffset,
-                        )
-                        DisposableEffect(homePlacement, viewCache) {
-                            onDispose {
-                                viewCache.putScrollPosition(
-                                    "home:$homePlacement",
-                                    ScrollPosition(homeListState.firstVisibleItemIndex, homeListState.firstVisibleItemScrollOffset),
-                                )
+                CoordinatorTabHost(
+                    currentTab = currentTab,
+                    homePlacement = homePlacement,
+                    shelves = shelves,
+                    homeLoading = homeLoading,
+                    homeError = homeError,
+                    alwaysChooseStream = alwaysChooseStream,
+                    profile = profile,
+                    activeProfile = activeProfile,
+                    allProfiles = allProfiles,
+                    pendingOfflineMutations = queueStatus.pending,
+                    refreshSignal = refreshSignal,
+                    viewCache = viewCache,
+                    callback = callback,
+                    consumeCallback = consumeCallback,
+                    onSelectPlacement = { place ->
+                        if (homePlacement != place) {
+                            val cachedPlace = viewCache.getHomeShelves(place)
+                            if (cachedPlace != null) {
+                                shelves = cachedPlace
+                                homeLoading = false
+                            } else {
+                                homeLoading = true
                             }
                         }
-                        HomeScreen(
-                            activePlacement = homePlacement,
-                            shelves = shelves,
-                            loading = homeLoading,
-                            error = homeError,
-                            alwaysChooseStream = alwaysChooseStream,
-                            listState = homeListState,
-                            onOpenVersions = { media -> resumeFromCard(media, forceVersions = true) },
-                            onSelectPlacement = { place ->
-                                if (homePlacement != place) {
-                                    val cachedPlace = viewCache.getHomeShelves(place)
-                                    if (cachedPlace != null) {
-                                        shelves = cachedPlace
-                                        homeLoading = false
-                                    } else {
-                                        homeLoading = true
-                                    }
-                                }
-                                homePlacement = place
-                            },
-                            onOpenDetails = { media -> media.ref?.canonicalId?.takeIf { it.isNotBlank() }?.let(detailsStack::add) },
-                            onResume = { media -> resumeFromCard(media) },
-                            onOpenSearch = { currentTab = TopDestination.SEARCH },
-                            onRetry = { refreshSignal++ },
-                        )
-                    }
-                    TopDestination.CALENDAR -> ScheduleScreen(
-                        profile = profile,
-                        viewCache = viewCache,
-                        onOpenDetails = { mediaId -> detailsStack.add(mediaId) },
-                    )
-                    TopDestination.LIBRARY -> LibraryScreen(
-                        profile = profile,
-                        pendingOfflineMutations = queueStatus.pending,
-                        refreshSignal = refreshSignal,
-                        viewCache = viewCache,
-                        onOpenDetails = { media -> media.ref?.canonicalId?.takeIf { it.isNotBlank() }?.let(detailsStack::add) },
-                        onOpenSearch = { currentTab = TopDestination.SEARCH },
-                        onToast = ::showToast,
-                    )
-                    TopDestination.SEARCH -> SearchScreen(
-                        profile = profile,
-                        onOpenDetails = { media -> media.ref?.canonicalId?.takeIf { it.isNotBlank() }?.let(detailsStack::add) },
-                    )
-                    TopDestination.PROFILE -> ProfileSettingsScreen(
-                        profile = profile,
-                        activeProfile = activeProfile,
-                        allProfiles = allProfiles,
-                        pendingOfflineMutations = queueStatus.pending,
-                        callback = callback,
-                        consumeCallback = consumeCallback,
-                        onSwitchProfile = { next ->
-                            ProfileViewCacheStore.clearProfile(profile.profileId)
-                            onSwitchProfile(next)
-                        },
-                        onProfileUpdated = onProfileUpdated,
-                        onSignOut = {
-                            ProfileViewCacheStore.clearProfile(profile.profileId)
-                            onSignOut()
-                        },
-                        onToast = ::showToast,
-                    )
-                }
+                        homePlacement = place
+                    },
+                    onOpenDetails = { mediaId -> detailsStack.add(mediaId) },
+                    onResumeCard = { media -> resumeFromCard(media) },
+                    onOpenVersionsCard = { media -> resumeFromCard(media, forceVersions = true) },
+                    onOpenSearch = { currentTab = TopDestination.SEARCH },
+                    onRetryHome = { refreshSignal++ },
+                    onSwitchProfile = onSwitchProfile,
+                    onProfileUpdated = onProfileUpdated,
+                    onSignOut = onSignOut,
+                    onToast = ::showToast,
+                )
             }
         }
 
         SuyoriToastBanner(
             message = toast,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(top = 12.dp)
-                .zIndex(20f),
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 12.dp).zIndex(20f),
         )
     }
 
@@ -433,10 +392,7 @@ fun AppCoordinator(
             acquireState = acquireState,
             playback = playback,
             buildOnNaturalEnd = ::buildOnNaturalEnd,
-            onDismiss = {
-                playback.cancelAcquire()
-                streamPicker = null
-            },
+            onDismiss = { playback.cancelAcquire(); streamPicker = null },
         )
     }
 }

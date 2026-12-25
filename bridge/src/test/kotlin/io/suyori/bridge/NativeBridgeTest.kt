@@ -31,6 +31,7 @@ class NativeBridgeTest {
         assertEquals(1080, caps.maxHeight)
         assertEquals(listOf(HdrProfile.HDR_PROFILE_SDR), caps.hdrProfiles)
         assertTrue("mkv" in caps.directContainers)
+        assertTrue("hls" in caps.directContainers)
         assertTrue("ass" in caps.subtitleFormats)
         assertTrue(caps.supportsCustomHeaders)
         assertFalse(caps.supportsEmbeddedFonts)

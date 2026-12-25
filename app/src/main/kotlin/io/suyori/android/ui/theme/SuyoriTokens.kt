@@ -132,6 +132,16 @@ object SuyoriScrims {
         0.00f to Color(0x0009090B),
         1.00f to Color(0xE609090B),
     )
+
+    val SeekRippleLeft: Brush = Brush.horizontalGradient(
+        0.00f to Color(0x24FFFFFF),
+        1.00f to Color(0x00FFFFFF),
+    )
+
+    val SeekRippleRight: Brush = Brush.horizontalGradient(
+        0.00f to Color(0x00FFFFFF),
+        1.00f to Color(0x24FFFFFF),
+    )
 }
 
 object SuyoriRadii {

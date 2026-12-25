@@ -175,9 +175,10 @@ dependencies {
     // Compose for Android TV (Leanback D-pad navigation)
     implementation("androidx.tv:tv-material:1.0.0")
 
-    // Jetpack Media3 (ExoPlayer), PlayerView and scoped HTTP requests
+    // Jetpack Media3 (ExoPlayer), HLS, PlayerView and scoped HTTP requests
     val media3Version = "1.9.4"
     implementation("androidx.media3:media3-exoplayer:$media3Version")
+    implementation("androidx.media3:media3-exoplayer-hls:$media3Version")
     implementation("androidx.media3:media3-ui:$media3Version")
     implementation("androidx.media3:media3-datasource-okhttp:$media3Version")
 

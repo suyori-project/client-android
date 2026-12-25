@@ -30,64 +30,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal class ActivePlayerState(
-    val engine: PlayerEngine,
-    val media: CanonicalMedia,
-    val episode: EpisodeRef?,
-    val episodes: List<EpisodeMetadata>,
-    val excludedOptionIds: MutableList<String>,
-)
-
-internal class StreamPickerState(
-    val media: CanonicalMedia,
-    val episode: EpisodeRef?,
-    val episodes: List<EpisodeMetadata>,
-    val options: List<RankedStreamOption>,
-    val loading: Boolean,
-    val savedPositionSeconds: Double = 0.0,
-    val activeOptionId: String? = null,
-)
-
-internal data class AcquireUiState(
-    val optionId: String? = null,
-    val progress: CacheProgress? = null,
-    val sessionId: String? = null,
-)
-
-internal fun nextEpisodeRef(episode: EpisodeRef?, episodes: List<EpisodeMetadata>): EpisodeRef? {
-    val epId = episode?.canonicalEpisodeId ?: return null
-    val idx = episodes.indexOfFirst { it.episodeRef?.canonicalEpisodeId == epId }
-    return if (idx >= 0) episodes.getOrNull(idx + 1)?.episodeRef else null
-}
-
-internal fun liveAutoNextHandler(
-    isAutoNextEnabled: () -> Boolean,
-    media: CanonicalMedia,
-    episode: EpisodeRef?,
-    episodes: List<EpisodeMetadata>,
-    onAdvance: (CanonicalMedia, EpisodeRef, List<EpisodeMetadata>) -> Unit,
-): () -> Boolean = {
-    if (isAutoNextEnabled()) {
-        val nextRef = nextEpisodeRef(episode, episodes)
-        if (nextRef != null) {
-            onAdvance(media, nextRef, episodes)
-            true
-        } else {
-            false
-        }
-    } else {
-        false
-    }
-}
-
-internal typealias EngineFactory = (
-    target: Target,
-    resolved: ResolvePlaybackResponse,
-    continuation: PlaybackContinuation,
-    onFailover: (PlaybackFailureReason) -> Boolean,
-    onEnded: (() -> Boolean)?,
-) -> PlayerEngine
-
 /** Coordinates playback resolution, guarded Cache & Play polling, and transparent stream failover. */
 internal class PlaybackController(
     private val context: Context,
@@ -102,6 +44,7 @@ internal class PlaybackController(
     private val setAcquireState: (AcquireUiState) -> Unit,
     private val onToast: (String) -> Unit,
     private val onReleasePlayer: (String?) -> Unit,
+    private val onPlaybackError: (String) -> Unit = { onReleasePlayer(it) },
     private val capabilitiesProvider: () -> ClientCapabilities = { deviceCapabilities(tv) },
     private val engineFactory: EngineFactory = { target, resolved, continuation, failover, ended ->
         PlayerEngine(
@@ -113,6 +56,7 @@ internal class PlaybackController(
             initialContinuation = continuation,
             onFailover = failover,
             onEnded = ended,
+            onPlaybackError = onPlaybackError,
             onFinish = onReleasePlayer,
         )
     },
@@ -211,11 +155,12 @@ internal class PlaybackController(
                         profile.client.playback.resolvePlayback(req)
                     }
                     if (result.primaryStream?.sessionId.isNullOrBlank()) {
-                        onToast("No compatible stream found")
+                        reportLaunchFailure("No compatible stream found")
                         return@withContext
                     }
                     reservedSessionId = result.primaryStream?.sessionId
                     if (!route.isActive || !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                        clearRetrying()
                         return@withContext
                     }
                     if (result.selectedOptionId.isNotBlank() && result.selectedOptionId !in excludedIds) {
@@ -233,13 +178,28 @@ internal class PlaybackController(
                     )
                     reservedSessionId = null
                 } catch (_: LinkageError) {
-                    onToast("Missing a compatible native library")
+                    reportLaunchFailure("Playback isn't supported on this device. Try another version.")
                 } catch (_: Exception) {
-                    onToast("Couldn't start playback. Try another version.")
+                    reportLaunchFailure("Couldn't start playback. Try another version.")
                 } finally {
                     reservedSessionId?.let { profile.stop(it, null, null) }
                 }
             }
+        }
+    }
+
+    private fun clearRetrying() {
+        val current = getActivePlayer()
+        if (current != null && current.retrying) {
+            setActivePlayer(current.copy(retrying = false))
+        }
+    }
+
+    private fun reportLaunchFailure(message: String) {
+        if (getActivePlayer() != null) {
+            onPlaybackError(message)
+        } else {
+            onToast(message)
         }
     }
 
@@ -262,7 +222,7 @@ internal class PlaybackController(
             { reason -> handleFailover(target, media, episode, episodes, reason, onNaturalEnd) },
             onNaturalEnd,
         )
-        setActivePlayer(ActivePlayerState(engine, media, episode, episodes, excludedIds))
+        setActivePlayer(ActivePlayerState(engine, media, episode, episodes, excludedIds, playbackError = null, retrying = false))
     }
 
     private fun handleFailover(
@@ -290,7 +250,7 @@ internal class PlaybackController(
                 }
             }.getOrNull()
             if (replacement?.primaryStream?.sessionId.isNullOrBlank()) {
-                onReleasePlayer("No alternate stream available")
+                onPlaybackError("No alternate stream available. Retry or choose another version.")
                 return@launch
             }
             val next = replacement ?: return@launch
