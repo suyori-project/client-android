@@ -96,6 +96,7 @@ fun PlayerScreen(
     var nextEpisodeDismissed by remember(engine) { mutableStateOf(false) }
     var seekCombo by remember(engine) { mutableStateOf<SeekComboState?>(null) }
     var backgroundReleaseJob by remember(engine) { mutableStateOf<Job?>(null) }
+    var stoppedInBackground by remember(engine) { mutableStateOf(false) }
 
     val latestAutoSkipIntro by rememberUpdatedState(autoSkipIntroEnabled)
     val latestAutoSkipOutro by rememberUpdatedState(autoSkipOutroEnabled)
@@ -103,7 +104,7 @@ fun PlayerScreen(
     val latestPlaybackError by rememberUpdatedState(playbackError)
 
     val showBufferingSpinner = rememberDelayedLoading(
-        loading = snapshot.isBuffering && playbackError == null,
+        loading = snapshot.isBuffering && snapshot.playWhenReady && playbackError == null,
         delayMs = 200L,
     )
 
@@ -155,6 +156,7 @@ fun PlayerScreen(
 
     // Backgrounding or screen lock pauses and flushes progress without closing the player.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        stoppedInBackground = true
         engine.pauseAndFlush()
         snapshot = engine.tick()
         backgroundReleaseJob?.cancel()
@@ -166,9 +168,10 @@ fun PlayerScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
         backgroundReleaseJob?.cancel()
         backgroundReleaseJob = null
-        snapshot = engine.tick()
-        if (latestPlaybackError == null) {
-            touchHud()
+        if (stoppedInBackground) {
+            stoppedInBackground = false
+            snapshot = engine.tick()
+            if (latestPlaybackError == null) touchHud()
         }
     }
     DisposableEffect(engine) {

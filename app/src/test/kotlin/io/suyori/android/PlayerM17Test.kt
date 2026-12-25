@@ -78,6 +78,13 @@ class PlayerM17Test {
                 }
             }
             rule.waitForIdle()
+            rule.runOnUiThread {
+                rule.activity.window.decorView.rootView.apply {
+                    isFocusableInTouchMode = true
+                    requestFocus()
+                }
+            }
+            rule.waitForIdle()
             assertTrue(rule.onAllNodesWithContentDescription("Player settings").fetchSemanticsNodes().isEmpty())
 
             repeat(3) {
