@@ -1,9 +1,11 @@
 package io.suyori.android.ui.player
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -230,15 +232,20 @@ internal fun PlayerSkipSegmentPill(
         MediaSegmentKind.MEDIA_SEGMENT_KIND_CREDITS -> "Skip Credits"
         else -> "Skip"
     }
+    val bottomOffset by animateDpAsState(
+        targetValue = if (hudVisible) 132.dp else 32.dp,
+        animationSpec = tween(SuyoriMotion.NormalMs),
+        label = "skipPillBottomOffset",
+    )
     SecondaryActionPill(
         label = label,
         enabled = canControl,
+        containerColor = SuyoriPalette.SurfaceFrosted,
         onClick = onSkip,
         modifier = modifier
             .displayCutoutPadding()
             .navigationBarsPadding()
-            .padding(end = horizontalPad, bottom = if (hudVisible) 132.dp else 32.dp)
-            .background(SuyoriPalette.SurfaceFrosted, RoundedCornerShape(SuyoriRadii.Full)),
+            .padding(end = horizontalPad, bottom = bottomOffset),
     )
 }
 
@@ -253,11 +260,16 @@ internal fun PlayerUpNextCard(
     modifier: Modifier = Modifier,
 ) {
     val epNum = nextEpisode.episodeRef?.episodeNumber ?: 0
+    val bottomOffset by animateDpAsState(
+        targetValue = if (hudVisible) 136.dp else 32.dp,
+        animationSpec = tween(SuyoriMotion.NormalMs),
+        label = "upNextBottomOffset",
+    )
     Column(
         modifier = modifier
             .displayCutoutPadding()
             .navigationBarsPadding()
-            .padding(end = horizontalPad, bottom = if (hudVisible) 136.dp else 32.dp)
+            .padding(end = horizontalPad, bottom = bottomOffset)
             .width(272.dp)
             .clip(RoundedCornerShape(SuyoriRadii.Lg))
             .background(SuyoriPalette.SurfaceFrosted)

@@ -45,7 +45,9 @@ import io.suyori.android.ui.navigation.AdaptiveShell
 import io.suyori.android.ui.navigation.TopDestination
 import io.suyori.android.ui.player.CinemaHudOverlay
 import io.suyori.android.ui.player.PlayerErrorRecoveryOverlay
+import io.suyori.android.ui.player.PlayerSettingsSheetPanel
 import io.suyori.android.ui.player.StatsForNerdsContent
+import io.suyori.android.ui.player.VideoAspectMode
 import io.suyori.android.ui.schedule.LocalAiringItem
 import io.suyori.android.ui.schedule.ScheduleScreenContent
 import io.suyori.android.ui.streams.StreamSelectorContent
@@ -506,6 +508,66 @@ class ScreenshotRenderTest {
                 onChooseVersion = {},
                 onBack = {},
             )
+        }
+    }
+
+    @Test @Config(qualifiers = "w844dp-h390dp-xhdpi") fun playerStatsMobile() = capture("player-stats-for-nerds-mobile") {
+        val richTrace = FallbackTrace(
+            traceId = "trace-2",
+            selectedMode = DeliveryMode.DELIVERY_MODE_DIRECT_STREAM,
+            selectedSourcePluginId = "source_test_a",
+            decisions = listOf(
+                FallbackDecision("capability_match", "opt-1", "selected", "Direct play HEVC 10-bit"),
+                FallbackDecision("codec_check", "opt-2", "ranked_lower", "Lower bitrate"),
+                FallbackDecision("container_check", "opt-3", "compatible", "HLS remux available"),
+                FallbackDecision("audio_check", "opt-4", "compatible", "EAC3 stereo downmix"),
+                FallbackDecision("subtitle_check", "opt-5", "attached", "External ASS track"),
+            ),
+        )
+        Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF102A43), Color(0xFF243B53), SuyoriPalette.CanvasBase)))) {
+            CinemaHudOverlay(
+                true, "Beyond the Northern Ridge", "Episode 3 · Frostline", hudSnapshot(),
+                ScreenshotFixtures.sampleChapters, ScreenshotFixtures.sampleSegments, null, null, true,
+                ScreenshotFixtures.detailEpisodes.last(), true,
+                {}, {}, {}, {}, {}, {}, {}, {}, remember { FocusRequester() },
+            )
+            StatsForNerdsContent(
+                deliveryLabel = "Direct stream",
+                videoFormatLabel = "HEVC · 3840×2160 · HDR10",
+                audioFormatLabel = "EAC3 · 6ch · 48 kHz",
+                sessionId = "sess-9a4f8b2c",
+                trace = richTrace,
+                onClose = {},
+                modifier = Modifier.align(Alignment.TopStart).padding(start = 20.dp, top = 72.dp),
+            )
+        }
+    }
+
+    @Test @Config(qualifiers = "w1280dp-h720dp-hdpi") fun playerSettingsTv() {
+        val toggleFocus = FocusRequester()
+        capture("player-settings-tv", isTv = true, initialFocus = toggleFocus) {
+            Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF102A43), Color(0xFF243B53), SuyoriPalette.CanvasBase)))) {
+                CinemaHudOverlay(
+                    false, "Beyond the Northern Ridge", "Episode 3 · Frostline", hudSnapshot(),
+                    ScreenshotFixtures.sampleChapters, ScreenshotFixtures.sampleSegments, null, 3, true,
+                    ScreenshotFixtures.detailEpisodes.last(), true,
+                    {}, {}, {}, {}, {}, {}, {}, {}, remember { FocusRequester() },
+                    showFloatingPrompts = false,
+                )
+                PlayerSettingsSheetPanel(
+                    playbackSpeed = 1.0f,
+                    aspectMode = VideoAspectMode.FIT,
+                    autoNext = true,
+                    autoSkipIntro = true,
+                    autoSkipOutro = false,
+                    showStats = true,
+                    roomParticipantCount = 3,
+                    onSpeedChange = {}, onAspectChange = {}, onAutoNextChange = {},
+                    onAutoSkipIntroChange = {}, onAutoSkipOutroChange = {},
+                    onOpenTogether = {}, onToggleStatsForNerds = {}, onDismiss = {},
+                    autoSkipIntroFocus = toggleFocus,
+                )
+            }
         }
     }
 

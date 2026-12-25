@@ -185,13 +185,14 @@ fun SecondaryActionPill(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     enabled: Boolean = true,
+    containerColor: Color = SuyoriPalette.SecondaryBg,
 ) {
     Row(
         modifier = modifier
             .height(44.dp)
             .suyoriRingFocus(shape = RoundedCornerShape(SuyoriRadii.Full))
             .clip(RoundedCornerShape(SuyoriRadii.Full))
-            .background(if (enabled) SuyoriPalette.SecondaryBg else SuyoriPalette.SurfaceOverlay)
+            .background(if (enabled) containerColor else SuyoriPalette.SurfaceOverlay)
             .border(1.dp, SuyoriPalette.BorderSubtle, RoundedCornerShape(SuyoriRadii.Full))
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 16.dp),

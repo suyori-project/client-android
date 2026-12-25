@@ -214,7 +214,11 @@ class PlayerEngine(
             else -> PlaybackFailureReason.PLAYBACK_FAILURE_REASON_TRANSPORT
         }
         if (onFailover?.invoke(reason) == true) return
-        val message = if (revoked) "Playback access expired. Try playing again." else "Playback stopped (${error.errorCodeName})."
+        val message = if (revoked) {
+            "Playback access expired. Try playing again."
+        } else {
+            "Playback couldn't continue. Retry or choose another version."
+        }
         deliverError(message)
     }
 

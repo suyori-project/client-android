@@ -104,6 +104,7 @@ fun CinemaHudOverlay(
     showBufferingSpinner: Boolean = false,
     onSeekBy: (Double) -> Unit = { onSeek(snapshot.position + it) },
     mediaDomain: MediaDomain = MediaDomain.MEDIA_DOMAIN_UNSPECIFIED,
+    showFloatingPrompts: Boolean = true,
 ) {
     val formFactor = LocalSuyoriFormFactor.current
     val horizontalPad = if (formFactor.isTv) SuyoriSpacing.TvSafeHorizontal else 20.dp
@@ -315,7 +316,7 @@ fun CinemaHudOverlay(
         }
 
         val activeSkip = snapshot.skip
-        if (activeSkip != null && !showUpNext) {
+        if (showFloatingPrompts && activeSkip != null && !showUpNext) {
             PlayerSkipSegmentPill(
                 segment = activeSkip,
                 hudVisible = hudVisible,
@@ -326,7 +327,7 @@ fun CinemaHudOverlay(
             )
         }
 
-        if (showUpNext) {
+        if (showFloatingPrompts && showUpNext) {
             PlayerUpNextCard(
                 nextEpisode = nextEpisode,
                 mediaDomain = mediaDomain,

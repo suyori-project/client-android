@@ -75,6 +75,7 @@ fun PlayerScreen(
     onRetryPlayback: () -> Unit = {},
     mediaDomain: MediaDomain = MediaDomain.MEDIA_DOMAIN_UNSPECIFIED,
     backgroundReleaseTimeoutMs: Long = BACKGROUND_RELEASE_TIMEOUT_MS,
+    initialHudVisible: Boolean = true,
 ) {
     val context = LocalContext.current
     val formFactor = LocalSuyoriFormFactor.current
@@ -86,7 +87,7 @@ fun PlayerScreen(
     val episodeKey = "${engine.target.mediaId}:${engine.target.episodeId.orEmpty()}"
 
     var snapshot by remember(engine) { mutableStateOf(PlayerSnapshot()) }
-    var hudVisible by remember(engine) { mutableStateOf(true) }
+    var hudVisible by remember(engine) { mutableStateOf(initialHudVisible) }
     var lastInteraction by remember(engine) { mutableLongStateOf(System.currentTimeMillis()) }
     var scrubbing by remember(engine) { mutableStateOf(false) }
     var activeSheet by remember(engine) { mutableStateOf(PlayerSheetKind.NONE) }
@@ -155,6 +156,7 @@ fun PlayerScreen(
     // Backgrounding or screen lock pauses and flushes progress without closing the player.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         engine.pauseAndFlush()
+        snapshot = engine.tick()
         backgroundReleaseJob?.cancel()
         backgroundReleaseJob = scope.launch {
             delay(backgroundReleaseTimeoutMs)
@@ -164,6 +166,7 @@ fun PlayerScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
         backgroundReleaseJob?.cancel()
         backgroundReleaseJob = null
+        snapshot = engine.tick()
         if (latestPlaybackError == null) {
             touchHud()
         }
@@ -227,8 +230,8 @@ fun PlayerScreen(
                     PlayerKeyAction.Pause -> { engine.pause(); snapshot = engine.tick(); touchHud(); true }
                     is PlayerKeyAction.SeekDelta -> {
                         val zone = if (action.deltaSeconds < 0) TapSeekZone.REWIND else TapSeekZone.FORWARD
-                        applyStageSeekDelta(zone, action.deltaSeconds, showRipple = !hudVisible)
-                        touchHud()
+                        applyStageSeekDelta(zone, action.deltaSeconds, showRipple = !hudVisible || !action.revealHud)
+                        if (action.revealHud) touchHud()
                         true
                     }
                     PlayerKeyAction.ToggleMute -> { engine.toggleMute(); touchHud(); true }
@@ -334,6 +337,7 @@ fun PlayerScreen(
                 showBufferingSpinner = showBufferingSpinner,
                 onSeekBy = { delta -> engine.seekBy(delta); snapshot = engine.tick(); touchHud() },
                 mediaDomain = mediaDomain,
+                showFloatingPrompts = activeSheet == PlayerSheetKind.NONE,
             )
         } else {
             PlayerErrorRecoveryOverlay(
@@ -348,14 +352,13 @@ fun PlayerScreen(
             )
         }
 
-        if (showStats && playbackError == null) {
+        if (showStats && playbackError == null && activeSheet == PlayerSheetKind.NONE) {
             StatsForNerdsOverlay(
                 engine = engine,
                 snapshot = snapshot,
                 onClose = { showStats = false },
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .displayCutoutPadding()
                     .padding(start = if (formFactor.isTv) 48.dp else 20.dp, top = if (formFactor.isTv) 80.dp else 72.dp),
             )
         }
@@ -369,6 +372,7 @@ fun PlayerScreen(
                 autoNext = autoNextEnabled,
                 autoSkipIntro = autoSkipIntroEnabled,
                 autoSkipOutro = autoSkipOutroEnabled,
+                showStats = showStats,
                 onAspectChange = { aspectMode = it },
                 onAutoNextChange = onAutoNextChange,
                 onAutoSkipIntroChange = onAutoSkipIntroChange,

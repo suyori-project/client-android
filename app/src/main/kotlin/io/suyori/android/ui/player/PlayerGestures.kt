@@ -166,7 +166,7 @@ sealed interface PlayerKeyAction {
     data object TogglePlayPause : PlayerKeyAction
     data object Play : PlayerKeyAction
     data object Pause : PlayerKeyAction
-    data class SeekDelta(val deltaSeconds: Double) : PlayerKeyAction
+    data class SeekDelta(val deltaSeconds: Double, val revealHud: Boolean = true) : PlayerKeyAction
     data object ToggleMute : PlayerKeyAction
     data object CycleCaptions : PlayerKeyAction
     data object SkipActiveSegment : PlayerKeyAction
@@ -207,11 +207,11 @@ internal fun resolvePlayerKeyAction(
             else -> PlayerKeyAction.KeepHudPassThrough
         }
         KeyEvent.KEYCODE_DPAD_LEFT -> when {
-            !hudVisible && canControl -> PlayerKeyAction.SeekDelta(-10.0)
+            !hudVisible && canControl -> PlayerKeyAction.SeekDelta(-10.0, revealHud = false)
             else -> PlayerKeyAction.KeepHudPassThrough
         }
         KeyEvent.KEYCODE_DPAD_RIGHT -> when {
-            !hudVisible && canControl -> PlayerKeyAction.SeekDelta(10.0)
+            !hudVisible && canControl -> PlayerKeyAction.SeekDelta(10.0, revealHud = false)
             else -> PlayerKeyAction.KeepHudPassThrough
         }
         KeyEvent.KEYCODE_DPAD_UP,

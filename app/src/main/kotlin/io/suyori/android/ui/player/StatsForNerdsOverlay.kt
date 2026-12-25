@@ -6,8 +6,10 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -27,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import io.suyori.android.player.PlayerEngine
 import io.suyori.android.player.PlayerSnapshot
 import io.suyori.android.ui.components.FrostedIconButton
+import io.suyori.android.ui.theme.LocalSuyoriFormFactor
 import io.suyori.android.ui.theme.SuyoriMonoTextStyle
 import io.suyori.android.ui.theme.SuyoriPalette
 import io.suyori.android.ui.theme.SuyoriRadii
@@ -45,12 +48,13 @@ fun StatsForNerdsOverlay(
 ) {
     val trace = engine.resolved.trace
     val stream = engine.resolved.primaryStream
-    val deliveryLabel = trace?.selectedMode?.name
+    val rawMode = trace?.selectedMode?.takeIf { it.name != "DELIVERY_MODE_UNSPECIFIED" }?.name
+        ?: stream?.deliveryMode?.takeIf { it.name != "DELIVERY_MODE_UNSPECIFIED" }?.name
+    val deliveryLabel = rawMode
         ?.removePrefix("DELIVERY_MODE_")
         ?.lowercase()
         ?.replace('_', ' ')
         ?.replaceFirstChar { it.uppercase() }
-        ?: stream?.deliveryMode?.name?.removePrefix("DELIVERY_MODE_")?.replace('_', ' ')
         ?: "Unknown"
 
     StatsForNerdsContent(
@@ -74,16 +78,23 @@ internal fun StatsForNerdsContent(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val formFactor = LocalSuyoriFormFactor.current
+    val cardWidth = if (formFactor.isTv) 320.dp else 272.dp
+    val maxCardHeight = if (formFactor.isTv) 420.dp else 220.dp
+    val bottomClearance = if (formFactor.isTv) 156.dp else 132.dp
+
     Column(
         modifier = modifier
-            .width(340.dp)
-            .heightIn(max = 380.dp)
+            .displayCutoutPadding()
+            .navigationBarsPadding()
+            .padding(bottom = bottomClearance)
+            .width(cardWidth)
+            .heightIn(max = maxCardHeight)
             .clip(RoundedCornerShape(SuyoriRadii.Lg))
             .background(SuyoriPalette.StatsOverlayBg)
             .border(1.dp, SuyoriPalette.BorderDefault, RoundedCornerShape(SuyoriRadii.Lg))
             .pointerInput(Unit) { detectTapGestures {} }
-            .padding(14.dp)
-            .verticalScroll(rememberScrollState()),
+            .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
@@ -95,26 +106,34 @@ internal fun StatsForNerdsContent(
             FrostedIconButton(icon = Icons.Outlined.Close, contentDescription = "Close stats", onClick = onClose)
         }
 
-        TelemetryRow("Delivery", deliveryLabel)
-        if (videoFormatLabel.isNotBlank()) TelemetryRow("Video", videoFormatLabel)
-        if (audioFormatLabel.isNotBlank()) TelemetryRow("Audio", audioFormatLabel)
-        TelemetryRow("Player", "Media3 ExoPlayer")
-        sessionId?.takeIf { it.isNotBlank() }?.let { id ->
-            val short = if (id.length > 8) "…${id.takeLast(6)}" else id
-            TelemetryRow("Session", short)
-        }
-        trace?.selectedSourcePluginId?.takeIf { it.isNotBlank() }?.let { TelemetryRow("Source", it) }
-        trace?.transformWorkerPluginId?.takeIf { it.isNotBlank() }?.let { TelemetryRow("Worker", it) }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TelemetryRow("Delivery", deliveryLabel)
+            if (videoFormatLabel.isNotBlank()) TelemetryRow("Video", videoFormatLabel)
+            if (audioFormatLabel.isNotBlank()) TelemetryRow("Audio", audioFormatLabel)
+            TelemetryRow("Player", "Media3 ExoPlayer")
+            sessionId?.takeIf { it.isNotBlank() }?.let { id ->
+                val short = if (id.length > 8) "…${id.takeLast(6)}" else id
+                TelemetryRow("Session", short)
+            }
+            trace?.selectedSourcePluginId?.takeIf { it.isNotBlank() }?.let { TelemetryRow("Source", it) }
+            trace?.transformWorkerPluginId?.takeIf { it.isNotBlank() }?.let { TelemetryRow("Worker", it) }
 
-        if (trace != null && trace.decisions.isNotEmpty()) {
-            HorizontalDivider(color = SuyoriPalette.BorderSubtle)
-            Text("Trace", style = MaterialTheme.typography.labelSmall, color = SuyoriPalette.TextSecondary)
-            trace.decisions.forEach { d ->
-                Text(
-                    text = "${d.step} · ${d.outcome}${d.reason.takeIf { it.isNotBlank() }?.let { " — $it" }.orEmpty()}",
-                    style = SuyoriMonoTextStyle,
-                    color = SuyoriPalette.TextSecondary,
-                )
+            if (trace != null && trace.decisions.isNotEmpty()) {
+                HorizontalDivider(color = SuyoriPalette.BorderSubtle)
+                Text("Trace", style = MaterialTheme.typography.labelSmall, color = SuyoriPalette.TextSecondary)
+                trace.decisions.forEach { d ->
+                    Text(
+                        text = "${d.step} · ${d.outcome}${d.reason.takeIf { it.isNotBlank() }?.let { " — $it" }.orEmpty()}",
+                        style = SuyoriMonoTextStyle,
+                        color = SuyoriPalette.TextSecondary,
+                    )
+                }
             }
         }
     }
