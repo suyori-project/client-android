@@ -38,6 +38,7 @@ import io.suyori.core.PlaybackPreferences
 import io.suyori.core.Profile
 import io.suyori.core.StreamSelectionMode
 import io.suyori.core.UpdatePlaybackPreferencesRequest
+import io.suyori.core.nextUnwatchedEpisode
 import io.suyori.core.resolveInitialSeekSeconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -234,11 +235,7 @@ fun AppCoordinator(
                 }.also { viewCache.putMediaDetail(mediaId, it) }
             }.onSuccess { detail ->
                 val full = detail.media ?: media
-                val watched = full.profileEntry?.watchedEpisodeIds?.toSet().orEmpty()
-                val nextEp = detail.episodes.firstOrNull { ep ->
-                    val eid = ep.episodeRef?.canonicalEpisodeId ?: return@firstOrNull false
-                    eid !in watched
-                } ?: detail.episodes.firstOrNull()
+                val nextEp = nextUnwatchedEpisode(detail.episodes, full.profileEntry)
                 val resumeSeconds = resolveInitialSeekSeconds(full, nextEp?.episodeRef?.canonicalEpisodeId, detail.episodeProgress)
                 if (forceVersions) {
                     playback.openStreamSelector(full, nextEp?.episodeRef, detail.episodes, savedPositionSeconds = resumeSeconds)

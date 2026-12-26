@@ -21,14 +21,16 @@ import io.suyori.android.ui.theme.SuyoriPalette
 import io.suyori.android.ui.theme.tabular
 import io.suyori.core.EpisodeMetadata
 import io.suyori.core.EpisodeRef
+import io.suyori.core.LibraryEntry
 import io.suyori.core.MediaDomain
+import io.suyori.core.resolveEpisodeWatchStates
 
 @Composable
 fun EpisodeSection(
     episodes: List<EpisodeMetadata>,
     domain: MediaDomain,
     fallbackBackdropUrl: String?,
-    watchedIds: Set<String>,
+    entry: LibraryEntry?,
     nextEpisodeId: String?,
     onPlayEpisode: (EpisodeRef) -> Unit,
     onOpenVersions: (EpisodeRef) -> Unit,
@@ -37,17 +39,20 @@ fun EpisodeSection(
     alwaysChooseStream: Boolean = false,
 ) {
     val formFactor = LocalSuyoriFormFactor.current
+    val episodeStates = remember(episodes, entry) {
+        resolveEpisodeWatchStates(episodes, entry)
+    }
     val seasons = remember(episodes) {
         episodes.mapNotNull { it.episodeRef?.seasonNumber }.distinct().sorted()
     }
     var selectedSeason by remember(seasons) {
-        mutableIntStateOf(seasons.firstOrNull() ?: 0)
+        mutableIntStateOf(seasons.firstOrNull { it > 0 } ?: seasons.firstOrNull() ?: 0)
     }
-    val visible = remember(episodes, seasons, selectedSeason) {
+    val visible = remember(episodeStates, seasons, selectedSeason) {
         if (seasons.size > 1) {
-            episodes.filter { it.episodeRef?.seasonNumber == selectedSeason }
+            episodeStates.filter { it.episode.episodeRef?.seasonNumber == selectedSeason }
         } else {
-            episodes
+            episodeStates
         }
     }
     val twoColumns = formFactor.usesLeftRail
@@ -77,10 +82,11 @@ fun EpisodeSection(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        pair.forEach { ep ->
+                        pair.forEach { state ->
+                            val ep = state.episode
                             val ref = ep.episodeRef
                             if (ref != null) {
-                                val watched = ref.canonicalEpisodeId in watchedIds
+                                val watched = state.watched
                                 EpisodeCard(
                                     episode = ep,
                                     domain = domain,
@@ -103,9 +109,10 @@ fun EpisodeSection(
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                visible.forEach { ep ->
+                visible.forEach { state ->
+                    val ep = state.episode
                     val ref = ep.episodeRef ?: return@forEach
-                    val watched = ref.canonicalEpisodeId in watchedIds
+                    val watched = state.watched
                     EpisodeCard(
                         episode = ep,
                         domain = domain,

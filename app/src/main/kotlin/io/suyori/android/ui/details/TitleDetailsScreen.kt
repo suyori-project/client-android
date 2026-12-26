@@ -43,6 +43,8 @@ import io.suyori.core.EpisodeRef
 import io.suyori.core.GetMediaRequest
 import io.suyori.core.MediaDomain
 import io.suyori.core.OfflineMutation
+import io.suyori.core.nextUnwatchedEpisode
+import io.suyori.core.titleDetailsPrimaryLabel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -230,23 +232,10 @@ internal fun TitleDetailsContent(
             }
             media != null -> {
                 val domain = media.ref?.domain ?: media.metadata?.domain ?: MediaDomain.MEDIA_DOMAIN_UNSPECIFIED
-                val watchedIds = media.profileEntry?.watchedEpisodeIds?.toSet().orEmpty()
-                val nextEp = episodes.firstOrNull { ep ->
-                    val epId = ep.episodeRef?.canonicalEpisodeId ?: return@firstOrNull false
-                    epId !in watchedIds
-                } ?: episodes.firstOrNull()
+                val nextEp = nextUnwatchedEpisode(episodes, media.profileEntry)
                 val isStandaloneMovie = (domain == MediaDomain.MEDIA_DOMAIN_MOVIE ||
                     media.metadata?.animeFormat == AnimeFormat.ANIME_FORMAT_MOVIE) && episodes.size <= 1
-
-                val primaryLabel = when {
-                    isStandaloneMovie -> if ((media.profileEntry?.progressCount ?: 0) > 0) "Resume" else "Play"
-                    nextEp != null && watchedIds.isNotEmpty() -> {
-                        val s = nextEp.episodeRef?.seasonNumber?.let { "S%02d".format(it) }.orEmpty()
-                        val e = nextEp.episodeRef?.episodeNumber ?: 1
-                        if (s.isNotEmpty()) "Resume ${s}E%02d".format(e) else "Resume Ep $e"
-                    }
-                    else -> "Play Episode 1"
-                }
+                val primaryLabel = titleDetailsPrimaryLabel(media, episodes, nextEp)
 
                 LazyColumn(
                     state = listState,
@@ -281,7 +270,7 @@ internal fun TitleDetailsContent(
                                 episodes = episodes,
                                 domain = domain,
                                 fallbackBackdropUrl = media.backdropUrl() ?: media.posterUrl(),
-                                watchedIds = watchedIds,
+                                entry = media.profileEntry,
                                 nextEpisodeId = nextEp?.episodeRef?.canonicalEpisodeId,
                                 onPlayEpisode = { ep ->
                                     if (alwaysChooseStream) onOpenVersions(media, ep) else onPlay(media, ep)
