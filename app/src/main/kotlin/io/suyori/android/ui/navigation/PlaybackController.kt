@@ -21,6 +21,7 @@ import io.suyori.core.ReportPlaybackFailureRequest
 import io.suyori.core.ResolvePlaybackRequest
 import io.suyori.core.ResolvePlaybackResponse
 import io.suyori.core.StopPlaybackSessionRequest
+import io.suyori.core.isEpisodeWatched
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -132,7 +133,7 @@ internal class PlaybackController(
     ) {
         val mediaId = media.ref?.canonicalId ?: return
         val episodeId = episode?.canonicalEpisodeId
-        val watched = episodeId != null && media.profileEntry?.watchedEpisodeIds?.contains(episodeId) == true
+        val watched = isEpisodeWatched(episode, media.profileEntry, episodes)
         val target = Target(mediaId, episodeId, watched)
         val continuation = initialContinuation?.copy(
             positionSeconds = if (initialSeekSeconds > 0.0) initialSeekSeconds else initialContinuation.positionSeconds,
@@ -282,7 +283,7 @@ internal class PlaybackController(
     ) {
         val mediaId = media.ref?.canonicalId ?: return
         val episodeId = episode?.canonicalEpisodeId
-        val watched = episodeId != null && media.profileEntry?.watchedEpisodeIds?.contains(episodeId) == true
+        val watched = isEpisodeWatched(episode, media.profileEntry, episodes)
         val target = Target(mediaId, episodeId, watched)
         cancelAcquire()
         setAcquireState(AcquireUiState(option.optionId, CacheProgress(CacheState.CACHE_STATE_QUEUED, 0, 2)))
