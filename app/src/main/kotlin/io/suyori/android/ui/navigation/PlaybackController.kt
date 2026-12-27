@@ -16,12 +16,15 @@ import io.suyori.core.EpisodeRef
 import io.suyori.core.ListPlaybackOptionsRequest
 import io.suyori.core.PlaybackContinuation
 import io.suyori.core.PlaybackFailureReason
+import io.suyori.core.PlaybackPreferences
 import io.suyori.core.RankedStreamOption
 import io.suyori.core.ReportPlaybackFailureRequest
 import io.suyori.core.ResolvePlaybackRequest
 import io.suyori.core.ResolvePlaybackResponse
 import io.suyori.core.StopPlaybackSessionRequest
+import io.suyori.core.isAnime
 import io.suyori.core.isEpisodeWatched
+import io.suyori.core.resolvePreferredAudioLanguages
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -47,7 +50,8 @@ internal class PlaybackController(
     private val onReleasePlayer: (String?) -> Unit,
     private val onPlaybackError: (String) -> Unit = { onReleasePlayer(it) },
     private val capabilitiesProvider: () -> ClientCapabilities = { deviceCapabilities(tv) },
-    private val engineFactory: EngineFactory = { target, resolved, continuation, failover, ended ->
+    private val playbackPreferencesProvider: () -> PlaybackPreferences? = { null },
+    private val engineFactory: EngineFactory = { target, resolved, continuation, preferredAudioLanguages, failover, ended ->
         PlayerEngine(
             context = context,
             profile = profile,
@@ -55,6 +59,7 @@ internal class PlaybackController(
             resolved = resolved,
             initialSeekSeconds = continuation.positionSeconds,
             initialContinuation = continuation,
+            preferredAudioLanguages = preferredAudioLanguages,
             onFailover = failover,
             onEnded = ended,
             onPlaybackError = onPlaybackError,
@@ -216,10 +221,15 @@ internal class PlaybackController(
     ) = withContext(Dispatchers.Main.immediate) {
         getActivePlayer()?.engine?.release()
         setStreamPicker(null)
+        val preferredAudioLanguages = resolvePreferredAudioLanguages(
+            prefs = playbackPreferencesProvider(),
+            isAnime = media.isAnime(),
+        )
         val engine = engineFactory(
             target,
             resolved,
             continuation,
+            preferredAudioLanguages,
             { reason -> handleFailover(target, media, episode, episodes, reason, onNaturalEnd) },
             onNaturalEnd,
         )

@@ -287,7 +287,7 @@ class LoginAndPlaybackFlowTest {
             onToast = { toasts.add(it) },
             onReleasePlayer = { activePlayer?.engine?.release(); activePlayer = null },
             capabilitiesProvider = { ClientCapabilities("android-test", "android", "media3") },
-            engineFactory = { target, resolved, continuation, failover, ended ->
+            engineFactory = { target, resolved, continuation, preferredAudioLanguages, failover, ended ->
                 recordedSeeks.add(continuation.positionSeconds)
                 recordedFailovers.add(failover)
                 recordedEndeds.add(ended)
@@ -298,6 +298,7 @@ class LoginAndPlaybackFlowTest {
                     resolved = resolved,
                     initialSeekSeconds = continuation.positionSeconds,
                     initialContinuation = continuation,
+                    preferredAudioLanguages = preferredAudioLanguages,
                     onFailover = failover,
                     onEnded = ended,
                 ) {}.also(createdEngines::add)

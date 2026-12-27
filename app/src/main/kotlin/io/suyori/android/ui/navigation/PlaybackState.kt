@@ -67,6 +67,7 @@ internal typealias EngineFactory = (
     target: Target,
     resolved: ResolvePlaybackResponse,
     continuation: PlaybackContinuation,
+    preferredAudioLanguages: List<String>,
     onFailover: (PlaybackFailureReason) -> Boolean,
     onEnded: (() -> Boolean)?,
 ) -> PlayerEngine

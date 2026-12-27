@@ -22,6 +22,9 @@ import io.suyori.core.PlaybackCoverage
 import io.suyori.core.PlaybackFailureReason
 import io.suyori.core.ResolvePlaybackResponse
 import io.suyori.core.SyncAction
+import io.suyori.core.languageTagsMatch
+import io.suyori.core.normalizeLanguageTag
+import io.suyori.core.primaryLanguageCode
 import io.suyori.core.resolvePlaybackMediaUrls
 
 /** One real decoder, video surface and progress lifetime per ResolvePlayback result. Main thread only. */
@@ -33,6 +36,7 @@ class PlayerEngine(
     resolved: ResolvePlaybackResponse,
     val initialSeekSeconds: Double = 0.0,
     initialContinuation: PlaybackContinuation? = null,
+    preferredAudioLanguages: List<String> = emptyList(),
     private val onFailover: ((PlaybackFailureReason) -> Boolean)? = null,
     private val onEnded: (() -> Boolean)? = null,
     private val onPlaybackError: ((String) -> Unit)? = null,
@@ -43,6 +47,9 @@ class PlayerEngine(
     private val media = PlaybackMedia(stream, resolved.subtitles, profile.client, profile.profileId)
     val player: ExoPlayer
     private val coverage = PlaybackCoverage()
+    private val preferredAudioLanguages: List<String> = preferredAudioLanguages
+        .mapNotNull(::normalizeLanguageTag)
+        .distinct()
     private val effectiveInitialSeek = initialContinuation?.positionSeconds?.takeIf { it > 0.0 } ?: initialSeekSeconds
     private var pendingContinuation: PlaybackContinuation? = initialContinuation?.normalized()?.takeIf {
         it.audioLanguage != null || it.subtitleLanguage != null || it.subtitleTrackId != null
@@ -72,6 +79,11 @@ class PlayerEngine(
         if (started || released) return
         started = true
         player.addListener(this)
+        if (preferredAudioLanguages.isNotEmpty()) {
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .setPreferredAudioLanguages(*preferredAudioLanguages.toTypedArray())
+                .build()
+        }
         player.setMediaItem(media.item)
         if (effectiveInitialSeek > 1.0) {
             player.seekTo((effectiveInitialSeek * 1000).toLong())
@@ -86,17 +98,34 @@ class PlayerEngine(
         pendingContinuation = applyContinuationTracks(tracks, pending)
     }
 
+    private fun findTrackByLanguage(
+        tracks: Tracks,
+        trackType: Int,
+        targetLanguage: String,
+    ): Pair<Tracks.Group, Int>? {
+        val groups = tracks.groups.filter { it.type == trackType }
+        groups.firstNotNullOfOrNull { group ->
+            (0 until group.length).firstOrNull { idx ->
+                group.isTrackSupported(idx) &&
+                    languageTagsMatch(group.getTrackFormat(idx).language, targetLanguage)
+            }?.let { idx -> group to idx }
+        }?.let { return it }
+
+        val targetPrimary = primaryLanguageCode(targetLanguage) ?: return null
+        return groups.firstNotNullOfOrNull { group ->
+            (0 until group.length).firstOrNull { idx ->
+                group.isTrackSupported(idx) &&
+                    primaryLanguageCode(group.getTrackFormat(idx).language) == targetPrimary
+            }?.let { idx -> group to idx }
+        }
+    }
+
     private fun applyContinuationTracks(tracks: Tracks, continuation: PlaybackContinuation): PlaybackContinuation? {
         var remainingAudio = continuation.audioLanguage
         var remainingSubId = continuation.subtitleTrackId
         var remainingSubLang = continuation.subtitleLanguage
         if (remainingAudio != null) {
-            val match = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }.firstNotNullOfOrNull { group ->
-                (0 until group.length).firstOrNull { idx ->
-                    group.isTrackSupported(idx) &&
-                        group.getTrackFormat(idx).language.equals(remainingAudio, ignoreCase = true)
-                }?.let { idx -> group to idx }
-            }
+            val match = findTrackByLanguage(tracks, C.TRACK_TYPE_AUDIO, remainingAudio)
             if (match != null) {
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                     .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
@@ -114,12 +143,7 @@ class PlayerEngine(
                     }?.let { idx -> group to idx }
                 }
             } ?: remainingSubLang?.let { lang ->
-                textGroups.firstNotNullOfOrNull { group ->
-                    (0 until group.length).firstOrNull { idx ->
-                        group.isTrackSupported(idx) &&
-                            group.getTrackFormat(idx).language.equals(lang, ignoreCase = true)
-                    }?.let { idx -> group to idx }
-                }
+                findTrackByLanguage(tracks, C.TRACK_TYPE_TEXT, lang)
             }
             if (match != null) {
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
@@ -261,6 +285,9 @@ class PlayerEngine(
 
     fun selectAudioTrack(track: AudioTrackOption) {
         if (released) return
+        pendingContinuation = pendingContinuation?.copy(audioLanguage = null)?.takeIf {
+            it.subtitleLanguage != null || it.subtitleTrackId != null
+        }
         val builder = player.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
             .setOverrideForType(TrackSelectionOverride(track.group.mediaTrackGroup, track.index))
@@ -298,6 +325,9 @@ class PlayerEngine(
 
     fun selectCaption(caption: Caption?) {
         if (released) return
+        pendingContinuation = pendingContinuation?.copy(subtitleLanguage = null, subtitleTrackId = null)?.takeIf {
+            it.audioLanguage != null
+        }
         val builder = player.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_TEXT)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, caption == null)
